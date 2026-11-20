@@ -188,15 +188,31 @@ For maximum-deviation strata, use `--sampling max-bins --bin-width-percent .25
 and credits their finite gate results toward each bin. A dry run validates the
 input without launching numerical work: add `--dry-run`.
 
-Twenty-four actual positive capacitors vary; no fabrication-time EC compensation
-is made. The same signed fractional error is shared across the independently
+New runs vary the physical capacitor parameters returned by `parameter_names`
+(excluding resonator self capacitors), plus two resonator frequencies. No
+fabrication-time EC compensation is made. The same signed fractional error is shared across the independently
 synthesized five-body/readout representations. Readout-derived individual bare
 frequency shifts transfer relative to each subsystem's nominal calibration.
-Only EJs and gate duration recover performance. Resonator L remains fixed.
+Only EJs and gate duration recover performance. Resonator Cr/Lr co-vary at
+50 Ohm under the frequency policy below.
 
-Independent sampling draws every deviation uniformly in the requested interval.
+New runs of this same robustness workflow use frequency variation through
+`resonator_frequency_study` in the nominal study input, with independent
+`ranges_ghz.A/B` and `impedance_ohm: 50`. It replaces both resonator-self-capacitor
+errors; other capacitor errors and the recovery ladder remain unchanged.
+Each draw samples the two bare frequencies independently and uniformly, then
+sets physical Cr=1/(2*pi*f*Z), Lr=Z/(2*pi*f). No pad/shunt compensation is made.
+GHz coordinates are saved separately from fractional capacitor errors and do
+not enter maximum-capacitor-deviation bins or capacitor correlations.
+A/B ranges must be supplied before a new run, including dry-run planning;
+there is no inherited numerical interval. Historical fixed-L capacitor-only
+records remain readable and retain their original interpretation. This is a
+replacement of the resonator perturbation coordinate, not a separate workflow.
+
+Independent sampling draws capacitor deviations uniformly within the requested
+percentage budget and cavity frequencies uniformly within their supplied ranges.
 Max-stratified sampling draws the observed maximum uniformly within a bin, chooses
-a random signed limiting component, and draws the other 23 errors uniformly
+a random signed limiting component, and draws the other capacitor errors uniformly
 inside that maximum. These distributions differ. Structured/targeted/stratified
 records are excluded from independent-random correlation analyses.
 
@@ -216,6 +232,14 @@ channel and validity screens retained; 70-130 ns. No raw, return, survival or
 fidelity-magnitude cutoff defines failure. Extra bounded starts and closest-phase
 finite diagnostics are retained even when acceptance fails. No result is silently
 skipped. Loaded EC, basis checks and flags are saved per point.
+
+For the approved extended coupler recovery range, set `gate_on_lower_ghz: 6.5`
+in the study input. This permits ON recovery below the nominal 7 GHz design
+limit, with ON remaining below the recovered OFF bias. OFF rescue remains below
+11 GHz. All gate restart and diagnostic paths must use this same input bound.
+Historical inputs without this field retain their recorded 7.0001 GHz floor.
+Comparisons with extended-range recovery must explicitly identify which range
+was used; historical failures cannot certify failure over the wider range.
 
 Runs use 1-4 processes with BLAS=1, exact checkpoints/source signatures and bounded
 replacement attempts. `STOP` requests graceful shutdown. Resume with unchanged
@@ -293,3 +317,22 @@ output/decoherence/participation.json. To calculate them for a new nominal case,
 add `--participation` to the explicit decoherence command. This optional diagnostic
 uses the full five-mode OFF model; it is not silently substituted for the
 independent-rail dephasing calculation.
+
+### Optional self/ground-capacitance allocation
+
+See [CAPACITANCE_ALLOCATION.md](CAPACITANCE_ALLOCATION.md). This runs only on
+request using saved physical hardware; it is separate from B-detuning.
+`studies/capacitance_allocation.py` supports A, B, A2 or all-rail scope, matches
+all ECs and nine intended coefficients, and minimizes all unwanted residual
+exchanges subject to loading/positivity constraints. Nonselected rail ratios
+retain nominal values. `studies/allocation_off.py` provides separately requested
+five-body physical OFF and logical/ZZ diagnostics of accepted matched circuits.
+No gate/readout optimization starts automatically. Historical report helpers
+read saved results only and do not launch calculations.
+
+### Optional B differential-detuning sensitivity
+
+See [GATE_SENSITIVITY_STUDIES.md](GATE_SENSITIVITY_STUDIES.md).
+`studies/b_gate_detuning.py` sweeps B detuning on saved physical hardware;
+its phase-recalibration companion changes B mean at fixed duration/coupler.
+This is independent of capacitance allocation and never runs automatically.

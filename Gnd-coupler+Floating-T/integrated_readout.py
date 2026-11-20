@@ -34,6 +34,7 @@ def construct(request,readouts,frequencies=None,refit_intra=True):
     split_targets=np.asarray(request['idle_isolated_splittings_mhz'],float)
     if split_targets.shape!=(2,) or not np.isfinite(split_targets).all() or np.any(split_targets<=0):
         raise ValueError('Supply two positive finite idle_isolated_splittings_mhz values')
+    precursor_pair_caps={'A':float(intra_a['capacitance_ff']),'B':float(intra_b['capacitance_ff'])}
     if refit_intra:
         nominal_ec=np.array(list(targets.values()));ejfixed=np.array([ej_for_frequency(freq[n],charging,35) for n,charging in zip(FULL,nominal_ec)])
         def residual(caps):
@@ -48,6 +49,12 @@ def construct(request,readouts,frequencies=None,refit_intra=True):
     budget=mixed_budget(pads,grounds,shunts,links,request['seed_grounded_three_body']['physical']['physical_links'][:2],resonator_caps_ff=rcaps)
     physical={'pad_pairs':pads,'ground_capacitances_ff':grounds,'pad_mutual_capacitances_ff':shunts,'physical_links':links,'resonator_self_capacitances_ff':rcaps,'resonator_inductances_nh':lr,'loaded_ec_ghz':dict(zip(FULL,ec.tolist())),'bare_frequencies_ghz':freq,'K_per_ff':c['K'].tolist(),'budget':budget,'isolated_pair_splitting_targets_mhz':split_targets.tolist(),'compensation_policy':f'One-time self-shunt and intra-pair compensation preserves loaded EC and supplied isolated A={split_targets[0]:.12g}/B={split_targets[1]:.12g} MHz targets. The readout links and all three coupler capacitors remain fixed. Freeze all resulting components for frequency sweeps.'}
     resonators={}
+    physical['pair_capacitance_provenance']={
+        'standalone_precursor_ff':precursor_pair_caps,
+        'integrated_final_ff':{'A':float(intra_a['capacitance_ff']),'B':float(intra_b['capacitance_ff'])},
+        'intra_pair_refitted':bool(refit_intra),
+        'policy':'Final integrated physical_links own component values for validation, selection and robustness.'}
+    print('INTEGRATED_PAIR_CAPACITANCES',physical['pair_capacitance_provenance'],flush=True)
     for k,r in enumerate(rcaps):
         idx=5+k;ceff=1e-15/c['K'][idx,idx];omega=1/np.sqrt(lr[r]*1e-9*ceff);q=np.sqrt(hbar*ceff*omega/2);gammas=2*e*q/(h*1e9)*c['K'][:5,idx]*1e15
         resonators[r]={'fr_ghz':omega/(2*np.pi*1e9),'effective_capacitance_ff':ceff*1e15,'q_zpf_coulomb':q,'gamma_ghz_per_n':gammas.tolist()}

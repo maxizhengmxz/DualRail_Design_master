@@ -10,6 +10,27 @@ from floating_coupler.gate import gate_metrics
 
 
 class GateMetricTests(unittest.TestCase):
+    def test_b_detuning_preserves_saved_circuit_and_controls(self):
+        import json
+        from pathlib import Path
+        from studies.gate_sensitivity import gate_point,evaluator,PRODUCTION
+        from studies.b_gate_detuning import selected_point_record
+        from integrated_readout_range import frozen_model
+        path=Path(__file__).resolve().parents[1]/'configs/Design_V1_20261105.json'
+        cell=json.loads(path.read_text(encoding='utf-8'));base=frozen_model(cell['physical'])
+        point=gate_point(cell)
+        self.assertEqual(point['time_ns'],cell['operating_points']['static_gate_on']['duration_ns'])
+        custom=dict(fc_ghz=7.3,fb_ghz=4.8,time_ns=43.)
+        self.assertEqual(gate_point(cell,{'best':custom}),custom)
+        changed=evaluator(cell,PRODUCTION,b_detuning_ghz=.012)
+        np.testing.assert_array_equal(changed.base.ec,base.ec)
+        np.testing.assert_array_equal(changed.base.j,base.j)
+        self.assertEqual(changed.b_detuning_ghz,.012)
+        snapshot=selected_point_record(cell,point,path)
+        np.testing.assert_array_equal(snapshot['transmon_model']['charge_J_ghz'],base.j)
+        self.assertEqual(snapshot['selected_static_gate'],point)
+        self.assertNotIn('charge_override_applied',snapshot)
+
     def test_cz_local_z_and_leakage(self):
         phases = np.array([0.3, 0.7, -0.2, 0.7 - 0.2 - 0.3 + np.pi])
         ideal = np.diag(np.exp(1j * phases))
@@ -126,6 +147,24 @@ class PhaseCalibrationTests(unittest.TestCase):
         self.assertAlmostEqual(result['best']['time_ns'],100.,places=5)
         self.assertGreater(result['best']['raw_cz_fidelity'],1-1e-8)
         self.assertLess(abs(result['best']['phase_error_rad']),1e-7)
+
+    def test_warm_phase_bracket_recovers_shift_beyond_newton_travel(self):
+        from floating_coupler.calibrate_on import warm_start_gate
+        cal=ResonantCycleCalibration()
+        seed=cal.at(5.,100.)
+        class Backend:
+            selection=cal.selection
+            def at(self,fc,fb,t):
+                if fb>5.01:raise ValueError('Rejected physical-control proposal')
+                row=dict(seed,fc_ghz=fc,fb_ghz=fb,time_ns=t)
+                row['phase_error_rad']=100*(fb-4.9907)
+                return row
+            def duration_evaluator(self,fc,fb):
+                return lambda times:[self.at(fc,fb,float(t)) for t in times]
+        result=warm_start_gate(Backend(),seed,[7.,9.9],[95.,105.])
+        self.assertAlmostEqual(result['best']['fb_ghz'],4.9907,places=8)
+        self.assertLess(abs(result['best']['phase_error_rad']),1e-7)
+        self.assertEqual(result['attempts'][-1]['method'],'bracketed local five-body phase transfer')
 
     def test_warm_start_tries_five_body_bias_before_any_frequency_grid(self):
         from floating_coupler.calibrate_on import warm_start_gate

@@ -148,3 +148,12 @@ on agreement; exhaustive large-basis gate audits are not mandatory. This does
 not change the toy's S1/common-g policy, phase-pi requirement, physical acceptance
 limits or saved results. The readout workflow retains its own adaptive checks
 and physical thresholds. See ../Gnd-coupler+Floating-T/SPEED_PROPOSALS.md.
+
+
+## Optional explicit-circuit studies
+
+Self/ground allocation and B-rail detuning are owned by the explicit-coupler
+workflow, not this four-transmon toy. See its
+[allocation protocol](../Gnd-coupler+Floating-T/CAPACITANCE_ALLOCATION.md) and
+[B-detuning protocol](../Gnd-coupler+Floating-T/GATE_SENSITIVITY_STUDIES.md).
+They run only on request and do not change this workflow's selection policy.

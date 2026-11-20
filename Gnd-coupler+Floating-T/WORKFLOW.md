@@ -18,6 +18,13 @@ A physical null does not certify a logical null or isolation of every channel.
 
 ## 1. Confirm request and constraints
 
+Candidate names must identify the final integrated physical component values.
+Standalone precursor capacitances may change during explicitly recorded synthesis
+compensation. Record before/after pair capacitances and use the final physical
+links for selection, component tables and robustness input. Once selected, freeze
+the entire integrated geometry. A precursor readout map must be labeled as such
+and cannot certify the selected integrated hardware.
+
 Obtain immutable **loaded** EC tuples for all four rails; idle/gate bare
 frequencies; isolated-pair logical splittings and their reference positions;
 moved rail and tuning path; target gate speed; desired CZ auxiliary; coupler
@@ -247,13 +254,9 @@ For capacitance objectives the chi epigraph is fixed at the prescribed floor;
 only explicit chi maximization optimizes it. No physical acceptance limit is
 changed by selecting an objective.
 
-Verified provenance (2026-11-18): in the saved (154,208,216,252) MHz case,
-the initial chi-maximizing A precursor used Cpair=40.000 fF; readout-link
-minimization gave Cpair=31.460 fF. The retained pair-minimizing A precursor
-used Cpair=20.373454 fF at H>96%, then became 19.166422 fF after integrated
-synthesis compensation (`Selected_integrated_19p166422`). Its B precursor
-still used chi maximization. These historical values/labels are preserved;
-the unified pair-minimization default applies to NEW designs on both rails.
+Historical designs can use different objectives on their two rails, and
+integrated compensation can change precursor capacitor values. Preserve those
+records without relabeling them as results under the unified new-design default.
 
 Search multiple pad ground-capacitance distributions, including V1-like layouts,
 and progressively tighter capacitor bounds. A single local optimizer endpoint
@@ -416,3 +419,22 @@ solution. Neither runs by default or on import. Use study.py with explicit input
 and output folders; see OPTIONAL_STUDIES.md. Current approved report references
 are in templates/report-references/ and governed by STUDY_REPORT_TEMPLATES.md.
 Normal three -> five -> ON -> seven design/validation is unchanged.
+
+## Optional self/ground-capacitance allocation
+
+On explicit request, redistribute physical self/ground capacitances while
+matching all loaded ECs, resonator charging diagonals and nine intended charge
+coefficients. Minimize the absolute RMS across all twelve unwanted exchange
+channels; use smaller component changes to distinguish comparable matches.
+The study and separately requested OFF checks use saved physical circuits.
+See [the allocation protocol](CAPACITANCE_ALLOCATION.md) for scope, commands, constraints and
+historical report helpers. It does not run during standard design or import.
+B-detuning is a separate optional study and is not a dependency.
+
+## Optional B differential-detuning sensitivity
+
+On explicit request, compare a B-detuning sweep with frozen gate controls
+against B-mean phase recovery. This uses saved explicit-circuit hardware and
+static gate references, not a pulse or noise calculation. See
+[the B-detuning specification](GATE_SENSITIVITY_STUDIES.md).
+It does not run during normal design, import or the allocation study.
