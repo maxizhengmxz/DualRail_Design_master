@@ -1,6 +1,6 @@
 # B1-only dual-rail CZ study handoff
 
-Read AGENTS.md, WORKFLOW.md, PULSED_CZ_WORKFLOW.md and ../2Q-gate_XM/WORKFLOW.md first. This is an exploratory five-transmon static-ON benchmark for loaded rail EC/h = (240,158,172,242) MHz. Physical occupations use A1,A2,B1,B2. Logical labels use A,B and the lower/upper one-excitation pair modes. The investigated channel is logical 10 to B20 (0020), with B2 fixed at idle. This study does not establish a new minimum-S1 channel selection.
+Read the repository AGENTS.md, the [hardware workflow](../Gnd-coupler+Floating-T/WORKFLOW.md), the [pulse workflow](../Gnd-coupler+Floating-T/PULSED_CZ_WORKFLOW.md) and the [CZ channel policy](../2Q-gate_XM/WORKFLOW.md) first. This independent study uses the hardware workflow's existing numerical model. It is an exploratory five-transmon static-ON benchmark for loaded rail EC/h = (240,158,172,242) MHz. Physical occupations use A1,A2,B1,B2. Logical labels use A,B and the lower/upper one-excitation pair modes. The investigated channel is logical 10 to B20 (0020), with B2 fixed at idle. This study does not establish a new minimum-S1 channel selection.
 
 ## Reproduce the static result
 
@@ -22,7 +22,7 @@ from floating_coupler.model import build_model
 from floating_coupler.on_gate import dressed_on_metrics, energy_axis_matter_hamiltonian
 from floating_coupler.pairs import PairModel
 
-config = json.loads((root / "configs/b1_only_study.json").read_text())
+config = json.loads(Path("b1_only_cz_study/b1_only_study.json").read_text())
 model = build_model(config)
 ej = np.array(config["idle_ej_ghz"])
 ej[3] = ej_for_frequency(5.113332128999932, model.ec[3], 35)
