@@ -47,24 +47,38 @@ def residuals(detail):
     return sorted(rows,key=lambda r:abs(r['g_mhz']),reverse=True)
 
 def off(cell,folder):
+    began=time.perf_counter()
     previous=folder/'off.json'
     if previous.exists():require_off_definition(json.loads(previous.read_text()).get('off_definition'),'seven')
     base=frozen_model(cell['physical']);seed=cell['off_ghz'];cache={}
     bounds=cell.get('off_bracket_ghz',[7.00001,9.99999])
     def at(fc):
-        if fc not in cache:cache[fc]=SevenReadout(base,cell['physical'],float(fc),basis=AUDIT).solve()
+        if fc not in cache:
+            started=time.perf_counter();print('FINAL_OFF_AUDIT_START',fc,flush=True)
+            cache[fc]=SevenReadout(base,cell['physical'],float(fc),basis=AUDIT).solve()
+            print('FINAL_OFF_AUDIT_DONE',fc,'seconds',time.perf_counter()-started,flush=True)
         return cache[fc]
+    root_cache={}
     def g(fc):
+        fc=float(fc)
+        if fc in root_cache:return root_cache[fc]
+        started=time.perf_counter();print('FINAL_OFF_ROOT_EVAL_START',fc,flush=True)
         system=SevenReadout(base,cell['physical'],float(fc),basis=AUDIT,off_only=True).solve()
-        return off_exchange(system.physical_off_detail())['g_mhz']
+        value=off_exchange(system.physical_off_detail())['g_mhz']
+        root_cache[fc]=value
+        print('FINAL_OFF_ROOT_EVAL_DONE',fc,'g_mhz',value,'seconds',time.perf_counter()-started,flush=True)
+        return value
     coarse=[]
     for fc in np.linspace(*bounds,17):
-        s0=SevenReadout(base,cell['physical'],float(fc),basis=SEARCH,off_only=True).solve();coarse.append((float(fc),off_exchange(s0.physical_off_detail())['g_mhz']))
+        started=time.perf_counter();print('FINAL_OFF_COARSE_START',float(fc),flush=True)
+        s0=SevenReadout(base,cell['physical'],float(fc),basis=SEARCH,off_only=True).solve();value=off_exchange(s0.physical_off_detail())['g_mhz'];coarse.append((float(fc),value))
+        print('FINAL_OFF_COARSE_DONE',float(fc),'g_mhz',value,'seconds',time.perf_counter()-started,flush=True)
     brackets=[(a,b) for (a,ga),(b,gb) in zip(coarse[:-1],coarse[1:]) if ga*gb<0]
     from floating_coupler.off_search import exchange_roots
     roots=exchange_roots(g,np.linspace(*bounds,17),tolerance=1e-6)
     root=min(roots,key=lambda f:abs(f-seed)) if roots else min(coarse,key=lambda row:abs(row[1]))[0]
     s=at(root);detail=s.matter_detail();result=dict(off_definition=off_target_definition('seven'),source_off_ghz=seed,off_ghz=root,off_ej_ghz=ej_for_frequency(root,base.ec[2],35),basis=AUDIT,physical=cell['physical'],channel_selection=base.electrostatics.get('channel_selection'),channel_source='0100',channel_target='0010',coarse_scan=coarse,all_roots_ghz=roots,channel_cancelled=bool(roots),status='Verified cancellation' if roots else 'No cancellation in requested OFF interval; reporting best sampled bias, not a successful OFF zero',channel=off_exchange(detail),logical_residuals=detail['logical_exchange'],off_bracket_ghz=bounds,secular=secular_logical_shifts(detail),readout_A=s.readout('A'),readout_B=s.readout('B'),residual_channels=residuals(detail),minimum_subspace_overlap=detail['minimum_subspace_overlap'],scope='All physical components and original saved idle rail EJs fixed; only coupler EJ varied. OFF temporarily nulls physical 0100-0010; ON CZ selection is separate provenance. No geometry redesign or extension beyond requested OFF bounds. Not a readout reoptimization.')
+    result['seconds']=time.perf_counter()-began
     write(folder/'off.json',result);print('FINAL_OFF',json.dumps({k:v for k,v in result.items() if k not in ['physical','residual_channels']}),flush=True)
     return result
 
@@ -175,7 +189,8 @@ def diagnose_gate(cell,folder):
 def gate(cell,folder,previous):
     """Five-body warm start; outer frequency search, cached inner duration search."""
     began=time.perf_counter()
-    seed=previous.get('best',previous.get('gate_final',previous.get('phase_recalibrated_endpoint',previous)))
+    seed=previous.get('best',previous.get('gate_final',previous.get(
+        'phase_recalibrated_endpoint',previous.get('phase_only',previous))))
     if not all(k in seed for k in ('fc_ghz','fb_ghz','time_ns','channel_selection')):
         raise ValueError('Supply a calibrated five-body gate point with frequencies, duration and selection')
     require_same_channel(cell['physical'].get('channel_selection'),seed['channel_selection'])
@@ -255,27 +270,40 @@ def gate_off(cell,folder):
 
 def off_audit(cell,folder):
     from floating_coupler.precision import residual_metrics,verify_fixed_controls
-    data=json.loads((folder/'off.json').read_text())
-    require_off_definition(data.get('off_definition'),'seven')
+    off_path = folder / 'off.json'
+    data = json.loads(off_path.read_text()) if off_path.exists() else {}
+    control = cell if 'off_ghz' in cell else data
+    if 'off_ghz' not in control:
+        raise ValueError('OFF audit requires a saved OFF control in the cell or off.json')
+    require_off_definition(control.get('off_definition'),'seven')
     base=frozen_model(cell['physical'])
+    # An integrated-idle calibration may re-null OFF after changing the rail
+    # EJs.  Audit that final calibrated control, not a pre-calibration off.json
+    # seed retained in the validation folder.
+    fixed_off_ghz=float(control['off_ghz'])
     # Keep seven-mode default verification modest. Exhaustion is uncertified,
     # not permission to allocate successively enormous dense matrices.
     bases=cell.get('off_audit_bases',[SEARCH,AUDIT])
     def evaluate(basis):
-        system=SevenReadout(base,cell['physical'],data['off_ghz'],basis=basis).solve()
+        system=SevenReadout(base,cell['physical'],fixed_off_ghz,basis=basis).solve()
         detail=system.matter_detail()
         if not off_exchange(detail)['valid'] or not detail['logical_exchange']['valid']:
             raise ValueError('Unreliable subspace in fixed-control OFF audit')
         return residual_metrics(detail)
     result=verify_fixed_controls(evaluate,bases,'residual')
-    result.update(off_ghz=data['off_ghz'],off_definition=off_target_definition('seven'))
+    result.update(off_ghz=fixed_off_ghz,
+        off_control_source='calibrated_cell.off_ghz' if 'off_ghz' in cell else 'off.json',
+        pre_calibration_off_ghz=data.get('off_ghz'),off_definition=off_target_definition('seven'))
     write(folder/'off-convergence.json',result)
     print(json.dumps(result,indent=2),flush=True)
     return result
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--cell',required=True);p.add_argument('--output',required=True);p.add_argument('--stage',choices=['off','A','B','readout','gate','final-gate','gate-off','diagnose-gate','off-audit'],required=True);p.add_argument('--previous-gate');p.add_argument('--readout-A');p.add_argument('--readout-B');p.add_argument('--workers',type=int,default=2);a=p.parse_args();cell_record=json.loads(Path(a.cell).read_text());cell=cell_record.get('calibrated_cell',cell_record);folder=Path(a.output);folder.mkdir(parents=True,exist_ok=True)
+    p=argparse.ArgumentParser();p.add_argument('--cell',required=True);p.add_argument('--output',required=True);p.add_argument('--stage',choices=['off','A','B','readout','gate','final-gate','gate-off','diagnose-gate','off-audit'],required=True);p.add_argument('--previous-gate');p.add_argument('--readout-A');p.add_argument('--readout-B');p.add_argument('--workers',type=int,default=2);p.add_argument('--on-lower-exclusive-ghz-override',type=float);a=p.parse_args();cell_record=json.loads(Path(a.cell).read_text());cell=cell_record.get('calibrated_cell',cell_record);folder=Path(a.output);folder.mkdir(parents=True,exist_ok=True)
+    if a.on_lower_exclusive_ghz_override is not None:
+        cell['request']['on_lower_exclusive_ghz']=float(a.on_lower_exclusive_ghz_override)
+        cell['diagnostic_on_lower_exclusive_ghz_override']=float(a.on_lower_exclusive_ghz_override)
     request=cell if cell.get('channel_selection') else cell.get('request',{})
     if request.get('channel_selection') or request.get('gate_target',{}).get('channel_selection'):
         cell['physical']['channel_selection']=selection_from_request(request).to_dict()

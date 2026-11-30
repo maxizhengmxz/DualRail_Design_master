@@ -26,9 +26,11 @@ def mixed_matrix(grounds,links,shunts):
 
 
 def fit_circuit(ca,cb,direct,ec,request):
-    grounds={n:request['rail_ground_fraction']*2*SCALE/e for ns,e in [(['A21','A22'],.25),(['B11','B12'],.16)] for n in ns}
+    ec_a2 = float(request['ec_a2_ghz'])
+    ec_b1 = float(request['ec_b1_ghz'])
+    grounds={n:request['rail_ground_fraction']*2*SCALE/e for ns,e in [(['A21','A22'],ec_a2),(['B11','B12'],ec_b1)] for n in ns}
     links=[{'from':a,'to':b,'capacitance_ff':v} for a,b,v in [('A22','C1',ca),('C1','B11',cb),('A22','B11',direct)]]
-    target=np.array([.25,ec,.16]);starts=SCALE/target*np.array([.5,.7,.5])
+    target=np.array([ec_a2,ec,ec_b1]);starts=SCALE/target*np.array([.5,.7,.5])
     def residual(x):return (SCALE*np.diag(mixed_matrix(grounds,links,np.exp(x))[1])-target)/target
     fit=least_squares(residual,np.log(starts),bounds=(-20,20),xtol=1e-11,ftol=1e-11,gtol=1e-11,max_nfev=50)
     if max(abs(residual(fit.x)))>1e-8:raise ValueError('No positive grounded-C shunt fit')
@@ -36,7 +38,10 @@ def fit_circuit(ca,cb,direct,ec,request):
     _,without=mixed_matrix(grounds,[links[2]],shunts)
     loading=1-np.diag(k)/np.diag(without)
     j=8*SCALE*k;np.fill_diagonal(j,0.)
-    ej=np.array([frequency_ej(f,e,request['ncut']) for f,e in zip([4.61,8.,5.39],target)])
+    exact = request.get('exact_idle_bare_frequencies_ghz', {})
+    idle = [exact.get('A2', request['idle_fa_ghz']), 8.,
+            exact.get('B1', request['idle_fb_ghz'])]
+    ej=np.array([frequency_ej(f,e,request['ncut']) for f,e in zip(idle,target)])
     model=Model(('A2','C','B1'),target,ej,j,Basis(ncut=request['ncut'],transmon_levels=request['levels']),{})
     physical={'grounded_pad':'C2','rail_ground_capacitances_ff':grounds,'physical_links':links,'A2_across_pad_ff':shunts[0],'C1_total_own_capacitance_to_ground_ff':shunts[1],'B1_across_pad_ff':shunts[2],'own_coupler_fraction':float(shunts[1]/(SCALE/ec)),'node_order':['A21','A22','C1','B11','B12'],'nodal_capacitance_ff':matrix.tolist(),'J_ghz':j.tolist()}
     return model,loading,physical
@@ -55,7 +60,7 @@ def fixed_comparison(row,request):
     return {'fixed_hardware_loaded_ec_mhz':(ecs*1000).tolist(),'fixed_EJ_bare_frequencies_ghz':freqs,'off_roots_with_fixed_rail_EJs_ghz':roots}
 
 
-def run(source,output):
+def run(source,output,coupler_loading_max=.44999):
     previous=json.loads(Path(source).read_text());req=previous['request']
     selection=selection_from_request(req)
     if selection.auxiliary!='B20':raise ValueError('This reduced grounded-C2 search implements the B20 channel only')
@@ -66,8 +71,11 @@ def run(source,output):
     if path.exists():
         from floating_coupler.channel_policy import require_off_definition
         require_off_definition(json.loads(path.read_text()).get('off_definition'),'three')
-    for lower in [6.5,7.]:
-        old=previous['selected'][str(lower)];data['fixed_hardware_comparison'][str(lower)]=fixed_comparison(old,req)
+    if not previous['selected']:
+        raise ValueError('Grounded-C2 synthesis requires a feasible three-body seed')
+    for version, old in previous['selected'].items():
+        lower = float(version)
+        data['fixed_hardware_comparison'][str(lower)]=fixed_comparison(old,req)
         for q in [.25,.5,1.,2.,4.]:
             capscale=np.sqrt(old['parameters'][0]*old['parameters'][1]);x0=np.array([np.log(capscale*np.sqrt(q)),np.log(capscale/np.sqrt(q)),np.log(old['parameters'][2]),old['parameters'][3],9.95,lower+.001])
             bounds=[(np.log(.05),np.log(120)),(np.log(.05),np.log(120)),(np.log(1e-9),np.log(5)),(.15,.6),(lower+.002,9.999),(lower+.001,9.998)]
@@ -76,7 +84,7 @@ def run(source,output):
                 key=tuple(x)
                 if key in cache:return cache[key]
                 p=np.array(x);p[:3]=np.exp(p[:3]);model,loads,physical=fit_circuit(*p[:4],req)
-                off=single_excitation(model,p[4]);model.ej[2]=frequency_ej(4.76,.16,req['ncut']);on=two_excitation(model,p[5])
+                off=single_excitation(model,p[4]);model.ej[2]=frequency_ej(req['gate_fb_seed_ghz'],model.ec[2],req['ncut']);on=two_excitation(model,p[5])
                 value=(p,loads,physical,off,on);cache[key]=value;return value
             def objective(x):
                 try:return float(evaluate(x)[1][[0,2]].sum())
@@ -87,7 +95,7 @@ def run(source,output):
                 except ValueError:return np.ones(2)*100
             def ine(x):
                 try:
-                    p,l,ph,off,on=evaluate(x);return np.r_[np.array([.1,.44999,.1])-l,p[4]-p[5]-.0001,off['minimum_overlap']-.8,on['minimum_overlap']-.8]
+                    p,l,ph,off,on=evaluate(x);return np.r_[np.array([.1,coupler_loading_max,.1])-l,p[4]-p[5]-.0001,off['minimum_overlap']-.8,on['minimum_overlap']-.8]
                 except ValueError:return np.ones(6)*-100
             fit=minimize(objective,x0,method='SLSQP',bounds=bounds,constraints=[{'type':'eq','fun':eq},{'type':'ineq','fun':ine}],options={'maxiter':100,'ftol':1e-10,'eps':2e-6})
             p,l,ph,off,on=evaluate(fit.x);ok=bool(max(abs(eq(fit.x)))<1e-4 and min(ine(fit.x))>=-1e-7)
@@ -97,4 +105,4 @@ def run(source,output):
     return data
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--output',required=True);a=p.parse_args();run(a.source,a.output)
+    p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--output',required=True);p.add_argument('--coupler-loading-max',type=float,default=.44999);a=p.parse_args();run(a.source,a.output,a.coupler_loading_max)

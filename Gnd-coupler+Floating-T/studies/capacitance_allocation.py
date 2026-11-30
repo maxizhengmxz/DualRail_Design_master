@@ -24,16 +24,54 @@ from scipy.optimize import least_squares,minimize
 ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT),str(ROOT/'Gnd-coupler+Floating-T')]
 from core.transmon import Basis,transmon_spectrum
+from floating_coupler.design import ej_for_frequency
 from floating_coupler.model import SCALE
 from studies.capacitance_model import circuit,coefficients,synchronize_physical
-from studies.capacitance_model import INTENDED,self_fraction
+from studies.capacitance_model import intended_pairs,self_fraction
 
 RAILS=('A1','A2','B1','B2')
 
 
-def run(source,output,values=None,scope='all'):
-    began=time.perf_counter();nominal=json.loads(Path(source).read_text());ph=nominal['physical']
+def normalize_nominal(record):
+    """Normalize canonical designs and idle-calibration result wrappers.
+
+    Integrated idle calibration stores the updated cell under
+    ``calibrated_cell`` and represents its controls as bare frequencies.  The
+    allocation objective needs the equivalent idle EJ values only to report
+    local matrix elements; deriving them does not alter the saved hardware.
+    """
+    nominal=deepcopy(record.get('calibrated_cell',record))
+    if 'physical' not in nominal or 'request' not in nominal:
+        raise ValueError('Allocation input must contain physical and request records')
+    if 'operating_points' not in nominal:
+        physical=nominal['physical'];targets=physical['loaded_ec_ghz']
+        bare=physical.get('bare_frequencies_ghz')
+        if bare is None:
+            raise ValueError('Allocation input needs operating_points or calibrated bare frequencies')
+        missing=[name for name in physical['pad_pairs'] if name not in bare or name not in targets]
+        if missing:
+            raise ValueError('Missing calibrated bare frequency/EC for '+', '.join(missing))
+        nominal['operating_points']={'idle_off':{'ej_ghz':{
+            name:float(ej_for_frequency(float(bare[name]),float(targets[name]),35))
+            for name in physical['pad_pairs']},
+            'source':'derived_from_calibrated_bare_frequencies_and_loaded_EC'}}
+    try:
+        idle_ej=nominal['operating_points']['idle_off']['ej_ghz']
+    except KeyError as error:
+        raise ValueError('operating_points must contain idle_off.ej_ghz') from error
+    missing=[name for name in nominal['physical']['pad_pairs'] if name not in idle_ej]
+    if missing:raise ValueError('Missing idle EJ for '+', '.join(missing))
+    return nominal
+
+
+def run(source,output,values=None,scope='all',minimum_coupler_own_fraction=None):
+    if (minimum_coupler_own_fraction is not None and
+            not 0<float(minimum_coupler_own_fraction)<1):
+        raise ValueError('Minimum coupler-own fraction must lie between zero and one')
+    began=time.perf_counter();source_record=json.loads(Path(source).read_text())
+    nominal=normalize_nominal(source_record);ph=nominal['physical']
     base=circuit(ph);k0=base['K'];embedding=base['embedding'];nodes=base['node_order'];names=base['modal_order']
+    fixed_pairs=intended_pairs(ph)
     targets=ph['loaded_ec_ghz'];ceff={n:SCALE/e for n,e in targets.items()}
     selected={'all':RAILS,'A':('A1','A2'),'B':('B1','B2'),'A2':('A2',)}[scope]
     nominal_fractions={n:self_fraction(ph,n) for n in RAILS}
@@ -49,12 +87,14 @@ def run(source,output,values=None,scope='all'):
     nominal_caps=np.array([ph['pad_mutual_capacitances_ff'][key] if kind=='self' else
         ph['physical_links'][key]['capacitance_ff'] if kind=='link' else ph['resonator_self_capacitances_ff'][key]
         for kind,key in keys])
-    intended=[(names.index(a),names.index(b)) for a,b in INTENDED]
+    intended=[(names.index(a),names.index(b)) for a,b in fixed_pairs]
     pairs=[(i,i) for i in range(7)]+intended;ii,jj=np.array(pairs).T;scales=abs(k0[ii,jj])
     remaining=[(i,j) for i in range(7) for j in range(i+1,7) if (i,j) not in intended and (j,i) not in intended]
     ri,rj=np.array(remaining).T
     weights=np.array([reference[f'g01_{names[i]}_{names[j]}_mhz']/k0[i,j] for i,j in remaining])
-    own_min=1-nominal['request']['coupler_loading_max'];rail_limit=nominal['request']['rail_loading_per_coupler_max']
+    request_own_min=1-nominal['request']['coupler_loading_max']
+    own_min=request_own_min if minimum_coupler_own_fraction is None else float(minimum_coupler_own_fraction)
+    rail_limit=nominal['request']['rail_loading_per_coupler_max']
     c_index=keys.index(('self','C'));removed=[i for i,(kind,key) in enumerate(keys) if kind=='link' and key<3]
     grid=list(np.round(np.linspace(.1,.9,81),8)) if values is None else sorted(set(values))
     if any(not .1<=p<=.9 for p in grid):raise ValueError('Self fractions must lie in [0.1,0.9]')
@@ -189,8 +229,10 @@ def run(source,output,values=None,scope='all'):
         records.append(row);records.sort(key=lambda r:r['self_fraction'])
         write(output/'result.json',dict(input=str(source),scope=__doc__,allocation_scope=scope,
             nominal_rail_self_fractions=nominal_fractions,p_definition='Cs/(Cs+Cg_each/2)',
-            fixed_pairs=INTENDED,unintended_pairs=[(names[i],names[j]) for i,j in remaining],reference=reference,
+            fixed_pairs=fixed_pairs,unintended_pairs=[(names[i],names[j]) for i,j in remaining],reference=reference,
+            modal_order=names,resonator_order=list(ph['resonator_self_capacitances_ff']),
             parameter_keys=keys,rail_loading_limit=rail_limit,coupler_self_minimum=own_min,
+            requested_default_coupler_self_minimum=request_own_min,
             residual_tie_tolerance_mhz=1e-6,
             nominal_rms_unintended_exchange_mhz=float(np.sqrt(np.mean((k0[ri,rj]*weights)**2))),
             records=records,solutions=solutions))
@@ -220,8 +262,11 @@ def plot(result,output):
     for edge in ('A1_C','A1_B1','A1_B2','A2_B2','C_B2'):
         key='g01_'+edge+'_mhz';axes[0,0].plot(x,[abs(r[key]) for r in rows],label=edge.replace('_','-'))
     axes[0,0].set_ylabel('Unintended transmon exchange magnitude (MHz)')
-    for edge in ('C_r1','C_r2','A1_r2','A2_r2','B1_r1','B2_r1','r1_r2'):
-        key='g01_'+edge+'_mhz';axes[0,1].plot(x,[abs(r[key]) for r in rows],label=edge.replace('_','-'))
+    resonators=set(result.get('resonator_order',('r1','r2')))
+    for a,b in result['unintended_pairs']:
+        if a not in resonators and b not in resonators:continue
+        key=f'g01_{a}_{b}_mhz'
+        axes[0,1].plot(x,[abs(r[key]) for r in rows],label=f'{a}-{b}')
     axes[0,1].set_ylabel('Other unintended exchange magnitudes (MHz)')
     for key,label in [('rms_unintended_exchange_mhz','RMS magnitude'),('rms_unintended_exchange_change_mhz','RMS change from nominal')]:
         axes[1,0].plot(x,[r[key] for r in rows],label=label)
@@ -243,4 +288,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--input',required=True)
     parser.add_argument('--output',required=True);parser.add_argument('--self-fractions',nargs='+',type=float)
     parser.add_argument('--scope',choices=['all','A','B','A2'],default='all')
-    args=parser.parse_args();run(args.input,args.output,args.self_fractions,args.scope)
+    parser.add_argument('--minimum-coupler-own-fraction',type=float)
+    args=parser.parse_args();run(args.input,args.output,args.self_fractions,args.scope,
+                                 args.minimum_coupler_own_fraction)

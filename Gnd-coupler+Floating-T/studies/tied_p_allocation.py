@@ -213,13 +213,15 @@ def main():
     parser.add_argument("--p", type=float, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-nfev", type=int, default=4000)
+    parser.add_argument("--minimum-coupler-own-fraction", type=float, default=0.55)
     args = parser.parse_args()
     source = json.loads(args.cell.read_text())
     cell = source.get("calibrated_cell", source)
     args.output.mkdir(parents=True, exist_ok=True)
     summary = {"source": str(args.cell.resolve()), "cases": []}
     for target in args.p:
-        row = allocate(cell["physical"], target, args.max_nfev)
+        row = allocate(cell["physical"], target, args.max_nfev,
+                       args.minimum_coupler_own_fraction)
         path = args.output / ("p" + str(target).replace(".", "p") + ".json")
         write(path, row)
         summary["cases"].append(dict(target_p=target, file=path.name, **{

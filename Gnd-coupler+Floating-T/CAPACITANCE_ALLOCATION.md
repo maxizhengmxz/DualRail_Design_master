@@ -7,6 +7,14 @@ in `studies/` and uses the existing circuit reconstruction and OFF evaluator.
 Use a supplied saved physical circuit and a fresh output directory. Generated
 results remain ignored.
 
+The input may be either a canonical post-design record with top-level
+`physical`, `request` and `operating_points`, or the `result.json` wrapper from
+integrated idle calibration. For the latter, the runner unwraps
+`calibrated_cell` and derives the equivalent idle EJ coordinates from the saved
+calibrated bare frequencies and loaded ECs. Resonator ownership is inferred
+from physical links, so both historical `r1`/`r2` and integrated `rA`/`rB`
+names are supported. This normalization does not change hardware or controls.
+
 Commands below run from `Gnd-coupler+Floating-T/` with the project Python.
 
 ## Matching constraints and residual minimization
@@ -36,6 +44,20 @@ changes from nominal, the largest residual, compensation values, full matrices a
 with sixteen variables has no remaining continuous freedom at fixed p.
 Finite search failure is not proof that a physical design is impossible.
 
+An explicitly approved study may override only the coupler-own minimum with
+`--minimum-coupler-own-fraction VALUE`. The result records both the nominal
+request minimum and the study override. This does not relax loaded EC, intended
+coefficient, rail-loading or positivity constraints.
+
+For a separately requested trial in which intended coefficients and loaded ECs
+remain hard constraints but the four rail fractions need not be tied, use
+`studies/flexible_p_allocation.py`. Its target p is a soft geometric objective;
+it reports the four achieved fractions and never relabels them as the requested
+value. Loading and positivity remain hard constraints. This exploratory path
+does not weaken the standard matched-allocation acceptance tolerances.
+Use `--max-movement-fraction 0.35` to impose a hard 65-135% component window
+around the supplied nominal circuit; the saved result records that bound.
+
 Optional OFF check:
 `python studies/allocation_off.py --source NEW_DIR/result.json --nominal
 CIRCUIT.json --output NEW_OFF_DIR --self-fractions 0.1 0.5`
@@ -47,6 +69,10 @@ retune coupler EJ inside the supplied allowed interval. Report physical
 roots/best minima. It does not automatically run gate/readout optimization.
 Smaller local residuals do not certify a better gate. Recalibrate the gate and
 validate integrated readout separately before adopting a redistributed circuit.
+When the user explicitly replaces the nominal OFF ceiling, pass
+`--off-upper-exclusive-ghz VALUE`; the saved result records both the original
+request ceiling and the authorized override. No out-of-range root is silently
+promoted without that explicit option.
 
 Historical A2-only records used a loaded-budget ground coordinate eta and
 allowed other rail fractions to float. Preserve those records and their

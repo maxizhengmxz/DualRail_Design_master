@@ -212,8 +212,12 @@ def readout_handoff(result):
                 failed_constraints=result.get('nominal_failures',[]),point=point)
 
 
+def passes_gate_fidelity(point):
+    return point.get("raw_cz_fidelity", 0) > .98 and point.get("postselected_cz_fidelity", 0) > .999
+
+
 def gate_fit(model,seed,off,representative=False):
-    """Maximize postselected fidelity; raw/survival are reported, never cut."""
+    """Maximize raw CZ fidelity subject to phase pi."""
     bounds=(float(off.get('gate_on_lower_ghz',7.0001)),min(10.999,off.get('fc_ghz',11.)-.001));calibrators={};approximate=[]
     def cal(fc,basis=SEARCH,wide=False):
         key=(float(fc),tuple(basis.values()),wide)
@@ -243,9 +247,9 @@ def gate_fit(model,seed,off,representative=False):
         if not valid:return dict(found=False,approximate=False,status=status+'; no valid tracked candidate')
         error=min(abs(np.angle(np.exp(1j*r['phase_error_rad']))) for r in valid)
         close=[r for r in valid if abs(np.angle(np.exp(1j*r['phase_error_rad'])))<=error+1e-7]
-        best=max(close,key=lambda r:r['postselected_cz_fidelity'])
+        best=max(close,key=lambda r:r['raw_cz_fidelity'])
         return dict(found=False,approximate=True,phase_pi_met=False,best=best,status=status,
-                    optimization_objective='wrapped phase error first; postselected fidelity within 1e-7 rad tie',
+                    optimization_objective='wrapped phase error first; raw fidelity within 1e-7 rad tie',
                     conditional_phase_rad=float(np.angle(np.exp(1j*(np.pi+best['phase_error_rad'])))),
                     converged=False,precision_warning=False,precision_status='Approximate candidate; basis precision not assessed')
     candidates=[]
@@ -265,14 +269,14 @@ def gate_fit(model,seed,off,representative=False):
         c=cal(float(fc))
         for t in np.unique(np.r_[90.,100.,110.,120.,seed['time_ns']]):
             try:
-                r=c.phase_root(float(t),objective='postselected_cz_fidelity',minimum_return=None,acceptance=tracked_valid)
+                r=c.phase_root(float(t),objective='raw_cz_fidelity',minimum_return=None,acceptance=tracked_valid)
                 candidates.append(r)
             except ValueError:pass
     if not candidates:
         for fc in np.linspace(*bounds,7):
             c=cal(float(fc),wide=True)
             for t in [70.,85.,100.,115.,130.]:
-                try:candidates.append(c.phase_root(t,objective='postselected_cz_fidelity',minimum_return=None,acceptance=tracked_valid))
+                try:candidates.append(c.phase_root(t,objective='raw_cz_fidelity',minimum_return=None,acceptance=tracked_valid))
                 except ValueError:pass
     if not candidates:
         # Refine phase locally from the best grid row; cached spectra serve all times.
@@ -288,7 +292,7 @@ def gate_fit(model,seed,off,representative=False):
         recovered=[r for r in approximate if abs(r['phase_error_rad'])<1e-7]
         if recovered:candidates=recovered
         else:return approximate_result('Approximate gate; phase-pi condition unmet in finite search',approximate)
-    best=max(candidates,key=lambda r:r['postselected_cz_fidelity']);origin=np.array([best['fc_ghz'],best['fb_ghz'],best['time_ns']]);scale=np.array([.05,.005,10.])
+    best=max(candidates,key=lambda r:r['raw_cz_fidelity']);origin=np.array([best['fc_ghz'],best['fb_ghz'],best['time_ns']]);scale=np.array([.05,.005,10.])
     def at(x):
         fc,fb,t=origin+scale*x
         if fb<=0:return dict(raw_cz_fidelity=0.,phase_error_rad=float('nan'))
@@ -297,8 +301,8 @@ def gate_fit(model,seed,off,representative=False):
         return row
     limits=[((bounds[0]-origin[0])/.05,(bounds[1]-origin[0])/.05),(None,None),((70-origin[2])/10,(130-origin[2])/10)]
     try:
-        refinement=refine_gate_controls(at,[0.,0.,0.],limits,maxiter=8,max_evaluations=32,objective="postselected_cz_fidelity")
-        if refinement['best']['postselected_cz_fidelity']>best['postselected_cz_fidelity']:best=refinement['best']
+        refinement=refine_gate_controls(at,[0.,0.,0.],limits,maxiter=8,max_evaluations=32,objective="raw_cz_fidelity")
+        if refinement['best']['raw_cz_fidelity']>best['raw_cz_fidelity']:best=refinement['best']
     except (ValueError,RuntimeError):refinement=dict(stop_reason='finite local optimizer failed; best feasible seed retained')
     history=[];last=None;converged=False
     for b in GATE_BASES:
@@ -315,7 +319,7 @@ def gate_fit(model,seed,off,representative=False):
         prior_at_final=cal(final['fc_ghz'],history[-2]['basis']).at(final['fb_ghz'],final['time_ns'])
         final_comparison=compare(prior_at_final,final,'gate');converged=final_comparison['converged']
         history.append(dict(final_phase_corrected_same_control_comparison=final_comparison))
-    return dict(found=True,phase_pi_met=True,approximate=False,best=final,search_best=best,optimization_objective='postselected_cz_fidelity',fidelity_failure_threshold=None,minimum_return_cutoff=None,history=history,**gate_precision(history),refinement={k:v for k,v in refinement.items() if k not in ['best','x']},scope='Best found within finite local starts and 70-130 ns; not a global optimum. Static dressed ON, no decoherence or ramps.')
+    return dict(found=True,gate_passed=passes_gate_fidelity(final),phase_pi_met=True,approximate=False,best=final,search_best=best,optimization_objective='raw_cz_fidelity',fidelity_failure_threshold=dict(raw_gt=.98,postselected_gt=.999),minimum_return_cutoff=None,history=history,**gate_precision(history),refinement={k:v for k,v in refinement.items() if k not in ['best','x']},scope='Best found within finite local starts and 70-130 ns; not a global optimum. Static dressed ON, no decoherence or ramps.')
 
 
 def sample(task):

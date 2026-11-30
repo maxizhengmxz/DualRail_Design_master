@@ -48,7 +48,10 @@ def main() -> None:
             color="#26343D",
         )
 
-    bracket_y = 144.69
+    y_min = float(np.min(y))
+    y_max = float(np.max(y))
+    y_span = max(y_max - y_min, 0.25)
+    bracket_y = y_min - 0.34 * y_span
     axis.annotate(
         "",
         xy=(upper, bracket_y),
@@ -57,7 +60,7 @@ def main() -> None:
     )
     axis.text(
         (lower + upper) / 2,
-        bracket_y + 0.025,
+        bracket_y + 0.04 * y_span,
         f"Complete connected readout-feasible range: {lower:.2f}–{upper:.2f} GHz",
         ha="center",
         va="bottom",
@@ -67,12 +70,12 @@ def main() -> None:
 
     axis.set(
         xlim=(lower - 0.05, upper + 0.05),
-        ylim=(144.62, 146.05),
+        ylim=(bracket_y - 0.10 * y_span, y_max + 0.23 * y_span),
         xlabel=r"$f_A$ (GHz)",
         ylabel=r"$f_{L,A}$ (MHz)",
         title=(
             "Five rail-A operating-frequency anchors\n"
-            r"$E_{C,A}/h=(158,240)$ MHz   |   allowed logical band: 140–160 MHz"
+            r"$E_{C,A}/h=(158,240)$ MHz   |   rail-A cavity: 6.05 GHz"
         ),
     )
     axis.tick_params(labelsize=11)
@@ -91,6 +94,7 @@ def main() -> None:
         "schema": "slide-rail-a-anchor-frequency-v1",
         "ec_a_mhz": [158, 240],
         "connected_operating_frequency_range_ghz": [lower, upper],
+        "rail_a_bare_resonator_ghz": summary["settings"]["bare_resonator_ghz"],
         "logical_frequency_kind": "gate-model splitting computed from each anchor's fixed EJ and J",
         "anchors": [
             {

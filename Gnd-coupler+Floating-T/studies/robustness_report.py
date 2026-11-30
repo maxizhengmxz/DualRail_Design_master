@@ -68,7 +68,7 @@ def flat(r):
         d[pair + "_EJ1_GHz"] = get(p, "ej1_ghz")
     d.update(
         off_found=bool(r.get("off", {}).get("found")),
-        gate_found=bool(r.get("gate", {}).get("found")),
+        gate_found=bool(r.get("gate", {}).get("gate_passed", r.get("gate", {}).get("found"))),
         gate_approximate=bool(r.get("gate", {}).get("approximate")),
         off_GHz=get(r, "off.fc_ghz"),
         physical_off_Hz=get(r, "off.metrics.physical_exchange_hz"),

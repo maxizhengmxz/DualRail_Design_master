@@ -65,7 +65,7 @@ def missing_gate_diagnostic(model, seed, off):
                 try:
                     row = cal.at(float(fb), float(t))
                     ph = abs(float(np.angle(np.exp(1j * row["phase_error_rad"]))))
-                    if not np.isfinite(ph + row["postselected_cz_fidelity"]):
+                    if not np.isfinite(ph + row["raw_cz_fidelity"]):
                         continue
                     controls = all(45 * model.ec[i] < model.ej[i] < 25 for i in [0, 1])
                     from floating_coupler.design import ej_for_frequency
@@ -96,7 +96,7 @@ def missing_gate_diagnostic(model, seed, off):
     pool = legal or rows
     phase = min(q[1] for q in pool)
     ties = [q for q in pool if q[1] <= phase + 1e-7]
-    valid, ph, best = max(ties, key=lambda q: q[2]["postselected_cz_fidelity"])
+    valid, ph, best = max(ties, key=lambda q: q[2]["raw_cz_fidelity"])
     return dict(
         found=False,
         approximate=True,
@@ -166,7 +166,8 @@ def worker(task):
         gate = result.get("gate", {})
         if (
             not gate.get("found")
-            or gate.get("best", {}).get("postselected_cz_fidelity", 0) < 0.999
+            or not fab.passes_gate_fidelity(gate.get("best", {}))
+            or gate.get("best", {}).get("raw_cz_fidelity", 0) < 0.999
         ):
             tries = [gate]
             for offset in [-0.15, 0.15]:
@@ -185,14 +186,14 @@ def worker(task):
                 accepted = [q for q in tries if q.get("found")]
                 if (
                     accepted
-                    and max(q["best"]["postselected_cz_fidelity"] for q in accepted)
-                    >= 0.999
+                    and any(q.get("gate_passed") and q["best"]["raw_cz_fidelity"] >= .999
+                            for q in accepted)
                 ):
                     break
             accepted = [q for q in tries if q.get("found")]
             if accepted:
                 result["gate"] = max(
-                    accepted, key=lambda q: q["best"]["postselected_cz_fidelity"]
+                    accepted, key=lambda q: (q.get("gate_passed", False), q["best"]["raw_cz_fidelity"])
                 )
             else:
                 candidates = [q for q in tries if q.get("best")]
@@ -204,7 +205,7 @@ def worker(task):
                         ),
                     )
             notes.append(
-                "Bounded extra gate starts; selected-fidelity objective; no fidelity failure threshold"
+                "Bounded extra gate starts; raw-fidelity objective and joint fidelity cutoffs"
             )
         if not result.get("gate", {}).get("best"):
             result["gate"] = missing_gate_diagnostic(model, seed, result.get("off", {}))

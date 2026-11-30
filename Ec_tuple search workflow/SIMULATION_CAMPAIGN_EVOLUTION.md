@@ -473,3 +473,105 @@ fidelities above 99.5%.  The tuple is gate-tolerant but has essentially no
 margin to the rail-B logical-frequency lower bound.  A future robustness-aware
 design should place the nominal rail-B splitting inside the 80-100 MHz band
 rather than exactly at 80 MHz.
+
+## 5.9/6.1 GHz readout-conditioned paired-extremes campaign
+
+The next campaign changed the designed bare readout cavities to 5.9 GHz for
+rail A and 6.1 GHz for rail B. These values are asserted in the fine C1-C2
+maps, direct EC maps, rail-A frequency scans, complete anchor witnesses and
+gate records. This campaign also changed the computational contract:
+
+- the rail-B gate grid contains only points already marked readout-feasible in
+  the independently generated rail-B idle-readout map;
+- therefore no separate readout/gate overlay is reconstructed;
+- every retained rail-B point records both the production minimum-aggregate-S1
+  branch with ranked fidelity fallback and a maximum-aggregate-S1 diagnostic
+  branch with one fidelity attempt and no fallback;
+- fixed-hardware reconciliation is omitted.
+
+The 4D postprocessor requires every one of the 233 saved lattice points inside
+the 5 MHz ball to pass idle readout, non-boundary phase-pi calibration, raw
+fidelity above 95%, post-selected fidelity above 99.9%, downward rail-B tuning,
+and rail-B idle clearance above all retained CZ interactions by more than
+200 MHz. It also caps relative neighborhood `J_req` spread at 15%. Same anchor,
+a joint connected anchor interval, and same CZ source are not imposed as hard
+requirements in this calibration-adaptive campaign.
+
+The newly adopted tuple is
+
+\[
+\boxed{(E_{C,A1},E_{C,A2},E_{C,B1},E_{C,B2})
+=(240,158,172,242)\ \mathrm{MHz}}.
+\]
+
+It has a 10 MHz saved-data robustness radius in both branches. Neighborhood
+results are:
+
+| Metric | Minimum-S1 + fallback | Maximum-S1 diagnostic |
+|---|---:|---:|
+| Minimum raw fidelity | 99.4234% | 99.5045% |
+| Minimum post-selected fidelity | 99.99258% | 99.99509% |
+| Minimum idle clearance | 278.1 MHz | 329.0 MHz |
+| Median rail-B tuning | 393.0 MHz | 509.8 MHz |
+| `J_req/h` min / median / max | 3.295 / 3.424 / 3.613 MHz | 3.318 / 3.490 / 3.641 MHz |
+| Relative `J_req` spread | 9.22% | 9.30% |
+| Logical sources present | `10` | `10` |
+
+At the exact center, the production branch selects the 4.825 GHz rail-A
+anchor and the `10 -> B20`-like channel, with `J_req/h=3.3878 MHz`, raw
+fidelity 99.5535%, and post-selected fidelity 99.99437%. The maximum-S1
+diagnostic selects the 4.650 GHz anchor and the same channel, with
+`J_req/h=3.5121 MHz`, raw fidelity 99.6454%, and post-selected fidelity
+99.99558%.
+
+![[readout_conditioned_extremes_5p90_6p10_2026-11-20/four_dimensional_neighborhoods/paired_best_worst_4d_neighborhood_projections.png]]
+
+![[readout_conditioned_extremes_5p90_6p10_2026-11-20/four_dimensional_neighborhoods/selected_tuple_240_158_172_242_cross_sections/best_case_selected_tuple_cz_jreq_fidelity_cross_sections.png]]
+
+![[readout_conditioned_extremes_5p90_6p10_2026-11-20/four_dimensional_neighborhoods/selected_tuple_240_158_172_242_cross_sections/worst_case_selected_tuple_cz_jreq_fidelity_cross_sections.png]]
+
+Artifacts:
+
+| Artifact | Location |
+|---|---|
+| Campaign root | `readout_conditioned_extremes_5p90_6p10_2026-11-20/` |
+| 4D summary | `.../four_dimensional_neighborhoods/summary.json` |
+| Branch center tables | `.../four_dimensional_neighborhoods/best_case_4d_centers.csv` and `worst_case_4d_centers.csv` |
+| Selected cross-section values | `.../selected_tuple_240_158_172_242_cross_sections/summary.json` |
+| Current report generator | `create_readout_conditioned_extremes_report.py` |
+
+This tuple is the current selection for the 5.9/6.1 GHz paired-extremes study.
+It does not retroactively invalidate the corrected 6.05/5.95 GHz campaign;
+the two studies use different cavity hardware and different computational
+contracts. Neither the omitted hardware reconciliation nor the
+collaborator-owned resonator-inclusive full-network validation should be
+inferred from the present result.
+
+## Selected tuple for the 99.6% raw-fidelity requirement
+
+For the 5.9/6.1 GHz readout-conditioned campaign at `g/h = 5 MHz`,
+the selected tuple for the tighter raw-fidelity requirement and smaller
+neighborhood is **`(234,154,282,164) MHz`**, in ordered A1, A2, B1, B2 order.
+
+The search started from the 323 saved centers that passed raw CZ fidelity
+strictly above 99.5% across both S1 branches in the 233-point, 5 MHz-radius
+4D neighborhood. For each center, the 3 MHz-radius Euclidean ball on the
+2 MHz lattice contains 33 points. Each retained point had to pass the
+existing idle-readout, non-boundary calibration, downward rail-B tuning,
+signed idle clearance above 200 MHz and post-selected fidelity above
+99.9% checks. Each branch also had to satisfy the 15% relative neighborhood
+J_req spread limit. The new raw-fidelity cutoff was strictly above 99.6%
+at every point in both branches.
+
+36 of the 323 centers passed. The selection minimizes the larger of the
+two branch medians of J_req/h over the 33 points. Its value is
+**4.40077 MHz** and its minimum raw fidelity across both branches is
+**99.60762%**. The highest-floor alternative, `(234,154,288,170) MHz`,
+reached 99.61628% with a larger branch-median J_req/h of 4.45399 MHz.
+This records the choice for the 99.6% requirement within the tested
+shortlist. The search used the saved calibrated anchors and covered the
+shortlist only. The full-campaign pointwise fidelity projection is a
+separate analysis.
+
+Shortlist input:
+`readout_conditioned_extremes_5p90_6p10_2026-11-20/four_dimensional_neighborhoods/raw_fidelity_cutoffs/ranked_99p5_tuples.csv`.

@@ -220,10 +220,10 @@ def main():
 
 
 if __name__ == "__main__":
-    # The current promoted report is owned by the corrected low-J candidate
-    # generator. Keep this historical entry point as a compatibility wrapper so
-    # it cannot silently overwrite the current report with the superseded tuple.
+    # The current report is owned by the 5.9/6.1 GHz readout-conditioned
+    # paired-extremes campaign. Keep this historical entry point as a stable
+    # wrapper so it cannot regenerate a superseded tuple report.
     runpy.run_path(
-        str(Path(__file__).with_name("create_promoted_low_j_candidate_report.py")),
+        str(Path(__file__).with_name("create_readout_conditioned_extremes_report.py")),
         run_name="__main__",
     )

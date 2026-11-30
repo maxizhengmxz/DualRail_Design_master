@@ -418,9 +418,11 @@ class GroundedC2Tests(unittest.TestCase):
         _,k=mixed_matrix(grounds,links,[36.,28.,58.])
         np.testing.assert_allclose(c.inverse_modal_capacitance_per_ff,k,atol=2e-9,rtol=0)
     def test_loaded_ECs_and_own_budget(self):
-        request={'rail_ground_fraction':.5,'ncut':30,'levels':4}
+        request={'rail_ground_fraction':.5,'ncut':30,'levels':4,
+                 'ec_a2_ghz':.154,'ec_b1_ghz':.282,
+                 'idle_fa_ghz':4.825,'idle_fb_ghz':5.508}
         model,loads,physical=fit_circuit(10.,13.,.8,.4,request)
-        np.testing.assert_allclose(model.ec,[.25,.4,.16],atol=1e-9)
+        np.testing.assert_allclose(model.ec,[.154,.4,.282],atol=1e-9)
         _,k=mixed_matrix(physical['rail_ground_capacitances_ff'],physical['physical_links'],[physical['A2_across_pad_ff'],physical['C1_total_own_capacitance_to_ground_ff'],physical['B1_across_pad_ff']])
         np.testing.assert_allclose(SCALE*np.diag(k),model.ec,atol=1e-9)
         self.assertAlmostEqual(loads[1],1-physical['own_coupler_fraction'],places=8)

@@ -11,22 +11,13 @@ from __future__ import annotations
 from .evaluator import evaluate_ec
 
 
-def evaluate_anchor_set(payload: dict) -> dict:
+def _screen_anchors(payload: dict) -> tuple[dict, list[dict], list[tuple[dict, dict]]]:
+    """Screen every anchor once and return the common accepted pool."""
     anchors = payload.get("rail_A_anchors", [])
     if not anchors:
         raise ValueError("rail_A_anchors must not be empty")
     maximum_s1 = float(payload.get("maximum_S1", float("inf")))
     maximum_source = float(payload.get("maximum_source_score", float("inf")))
-    fallback = int(payload.get("fidelity_fallback_count", len(anchors)))
-    ranking = payload.get("anchor_ranking", "minimum_S1")
-    if ranking not in {"minimum_S1", "maximum_S1_worst_case"}:
-        raise ValueError(
-            "anchor_ranking must be minimum_S1 or maximum_S1_worst_case"
-        )
-    if fallback < 1:
-        raise ValueError("fidelity_fallback_count must be positive")
-    if ranking == "maximum_S1_worst_case" and fallback != 1:
-        raise ValueError("Worst-case anchor ranking requires fidelity_fallback_count=1")
     base = {
         k: v
         for k, v in payload.items()
@@ -37,6 +28,7 @@ def evaluate_anchor_set(payload: dict) -> dict:
             "maximum_source_score",
             "fidelity_fallback_count",
             "anchor_ranking",
+            "paired_best_fidelity_fallback_count",
         }
     }
     screening = []
@@ -74,19 +66,33 @@ def evaluate_anchor_set(payload: dict) -> dict:
         screening.append(record)
         if accepted:
             passing.append((record, anchor))
+    return base, screening, passing
+
+
+def _calibrate_ranked(
+    base: dict,
+    screening: list[dict],
+    passing: list[tuple[dict, dict]],
+    *,
+    ranking: str,
+    fallback: int,
+) -> dict:
+    """Calibrate one ranking branch from a shared screening result."""
     if not passing:
         return {
             "status": "no_anchor_passed_screening",
+            "anchor_ranking": ranking,
             "anchor_screening": screening,
-            "anchors_considered": len(anchors),
+            "anchors_considered": len(screening),
         }
-    passing.sort(
+    ranked = sorted(
+        passing,
         key=lambda item: item[0]["S1"],
         reverse=ranking == "maximum_S1_worst_case",
     )
     attempts = []
     best_failure = None
-    for rank, (_screen, anchor) in enumerate(passing[:fallback], 1):
+    for rank, (_screen, anchor) in enumerate(ranked[:fallback], 1):
         trial = base | {
             "fixed_A": anchor["fixed_A"],
             "logical_splittings_GHz": [
@@ -128,4 +134,67 @@ def evaluate_anchor_set(payload: dict) -> dict:
         "anchor_ranking": ranking,
         "anchor_screening": screening,
         "fidelity_attempts": attempts,
+    }
+
+
+def evaluate_anchor_set(payload: dict) -> dict:
+    anchors = payload.get("rail_A_anchors", [])
+    if not anchors:
+        raise ValueError("rail_A_anchors must not be empty")
+    fallback = int(payload.get("fidelity_fallback_count", len(anchors)))
+    ranking = payload.get("anchor_ranking", "minimum_S1")
+    if ranking not in {"minimum_S1", "maximum_S1_worst_case"}:
+        raise ValueError(
+            "anchor_ranking must be minimum_S1 or maximum_S1_worst_case"
+        )
+    if fallback < 1:
+        raise ValueError("fidelity_fallback_count must be positive")
+    if ranking == "maximum_S1_worst_case" and fallback != 1:
+        raise ValueError("Worst-case anchor ranking requires fidelity_fallback_count=1")
+    base, screening, passing = _screen_anchors(payload)
+    return _calibrate_ranked(
+        base,
+        screening,
+        passing,
+        ranking=ranking,
+        fallback=fallback,
+    )
+
+
+def evaluate_anchor_extremes(payload: dict) -> dict:
+    """Record production minimum-S1 and diagnostic maximum-S1 branches.
+
+    Collision screening is shared.  The best branch retains ranked fidelity
+    fallback; the worst branch calibrates only the largest-S1 eligible anchor.
+    The top-level result mirrors the best branch for runner compatibility while
+    both complete branch records are retained explicitly.
+    """
+    anchors = payload.get("rail_A_anchors", [])
+    if not anchors:
+        raise ValueError("rail_A_anchors must not be empty")
+    fallback = int(payload.get("paired_best_fidelity_fallback_count", len(anchors)))
+    if fallback < 1:
+        raise ValueError("paired_best_fidelity_fallback_count must be positive")
+    base, screening, passing = _screen_anchors(payload)
+    best = _calibrate_ranked(
+        base, screening, passing, ranking="minimum_S1", fallback=fallback
+    )
+    worst = _calibrate_ranked(
+        base,
+        screening,
+        passing,
+        ranking="maximum_S1_worst_case",
+        fallback=1,
+    )
+    return best | {
+        "paired_anchor_extremes": True,
+        "shared_anchor_screening": screening,
+        "best_case": best,
+        "worst_case": worst,
+        "best_case_passed_fidelity": any(
+            row.get("passed_fidelity") for row in best.get("fidelity_attempts", [])
+        ),
+        "worst_case_passed_fidelity": any(
+            row.get("passed_fidelity") for row in worst.get("fidelity_attempts", [])
+        ),
     }

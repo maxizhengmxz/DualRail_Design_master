@@ -45,6 +45,55 @@ is not authoritative.
 
 ## 2. Non-negotiable physics/workflow invariants
 
+### 2.0 Readout-conditioned paired-extremes campaign (2026-11-20)
+
+The user explicitly introduced a separate campaign variant implemented by
+`run_readout_conditioned_extremes_campaign.py`.  It does **not** replace or
+retroactively reinterpret the independent-map campaigns below.
+
+- Rail-A and rail-B bare readout-resonator frequencies are respectively
+  5.9 GHz and 6.1 GHz.  Fine C1-C2 maps, direct EC maps, rail-A anchor scans,
+  saved configuration provenance and downstream validation must all assert
+  these values; silently reverting either rail to 6.0 GHz is forbidden.
+- The gate target set is deliberately restricted to ordered rail-B EC rows
+  already marked `validated_pass` in the independent idle-readout map.  The
+  Boolean overlay is therefore omitted rather than reconstructed afterward.
+  This is a runtime-saving conditional study, not an independent full gate map.
+- At each retained rail-B point, screen the five fractional rail-A anchors once.
+  From the shared aggregate-S1 screening table, record both the production
+  minimum-S1 branch with ranked fidelity fallback and the diagnostic maximum-S1
+  branch with one fidelity attempt and no fallback.
+- Fixed-hardware reconciliation is excluded.  Do not create reconciliation
+  output or describe the results as reconciled hardware designs.
+- Use a fresh output root; never mix this variant with the 6.05/5.95 GHz data.
+
+#### Completed 4D postprocessing and current selected tuple (2026-11-24)
+
+The paired-extremes campaign is postprocessed from saved compact results under
+`readout_conditioned_extremes_5p90_6p10_2026-11-20/four_dimensional_neighborhoods/`.
+Its hard-valid 4D neighborhoods require all 233 points in the 5 MHz ball to
+have stored idle readout feasibility, successful non-boundary calibration,
+raw fidelity above 95%, post-selected fidelity above 99.9%, downward rail-B
+tuning, and rail-B idle clearance above every retained interaction by more
+than 200 MHz. The relative `J_req` spread must not exceed 15%.
+
+This variant deliberately does **not** require one rail-A anchor, one common
+connected anchor interval, or one CZ source throughout the neighborhood. They
+remain diagnostics. It also does not perform fixed-hardware reconciliation.
+Do not reintroduce any of those requirements when regenerating its maps.
+
+The current selected tuple for this campaign is
+`EC=(240,158,172,242) MHz`. It has a 10 MHz saved-data robustness radius in
+both the minimum-S1 production branch and maximum-S1 diagnostic branch. The
+neighborhood median `J_req/h` values are respectively 3.424 and 3.490 MHz, and
+the center selects the `10 -> B20`-like channel in both branches. The source
+of truth for the center and cross-sections is
+`four_dimensional_neighborhoods/selected_tuple_240_158_172_242_cross_sections/`.
+
+`create_current_campaign_report.py` is a stable wrapper for
+`create_readout_conditioned_extremes_report.py`; it must not fall back to the
+superseded 6.05/5.95 GHz `(158,240,158,226)` report.
+
 ### 2.1 Readout and gate maps are independent
 
 When regenerating the independent readout inputs, the EC-tuple search default is the
@@ -351,8 +400,11 @@ complete readout witness into every task payload.
 
 ## 9. Known wrong approaches: do not regress
 
-1. **Wrong:** restrict the gate grid to rail-B readout-valid points.
-   **Correct:** gate all 4,955 ordered EC-B targets, then overlay.
+1. **Wrong for the standard independent-map workflow:** restrict the gate grid
+   to rail-B readout-valid points.  **Correct standard behavior:** gate every
+   ordered EC-B target, then overlay.  **Explicit exception:** the 2026-11-20
+   readout-conditioned paired-extremes campaign intentionally gates only
+   `validated_pass` rail-B rows and omits overlay, as documented in Section 2.0.
 2. **Wrong:** test readout at gate EJs.
    **Correct:** readout is an idle witness; reconcile afterward.
 3. **Wrong:** reconcile one example and infer the whole region.

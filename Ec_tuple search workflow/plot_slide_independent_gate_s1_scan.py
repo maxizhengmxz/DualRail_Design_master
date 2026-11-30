@@ -24,7 +24,7 @@ from xm_cz.evaluator import evaluate_ec  # noqa: E402
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE.parent / "output/ec_tuple_selection_slides/independent_gate_scan"
 
-EC_MHZ = [158, 240, 158, 226]
+EC_MHZ = [158, 240, 158, 260]
 LOGICAL_MHZ = [150, 90]
 FREQUENCY_RANGE_GHZ = [4.0, 5.5]
 SAMPLE_STEP_GHZ = 0.025
@@ -63,7 +63,10 @@ def compact_row(row: dict) -> dict:
 def main() -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     screened = evaluate_ec(payload(True))
-    calibrated = evaluate_ec(payload(False))
+    # This slide demonstrates the gate-only S1 search.  Full time-domain
+    # calibration is intentionally omitted: it is a separate validation stage
+    # and can exhaust the per-point budget without changing this curve.
+    calibrated = {"status": "not_run_for_s1_screening_figure", "final": {}}
 
     samples = [compact_row(row) for row in screened.get("screening", [])]
     valid = [row for row in samples if row["aggregate_S1"] is not None]
@@ -93,7 +96,7 @@ def main() -> None:
         ylabel=r"Aggregate $S_1$ above sampled minimum (ppm)",
         title=(
             r"Independent gate-only $S_1$ optimization" + "\n"
-            r"$E_C/h=(158,240,158,226)$ MHz,  "
+            r"$E_C/h=(158,240,158,260)$ MHz,  "
             r"$f_{L,A}=150$ MHz,  $f_{L,B}=90$ MHz"
         ),
     )
@@ -106,7 +109,7 @@ def main() -> None:
         spine.set_color("#26343D")
         spine.set_linewidth(1.0)
 
-    stem = "independent_gate_s1_vs_fa_ec_158_240_158_226_fl_150_90"
+    stem = "independent_gate_s1_vs_fa_ec_158_240_158_260_fl_150_90"
     png = OUTPUT / f"{stem}.png"
     pdf = OUTPUT / f"{stem}.pdf"
     fig.savefig(png, dpi=240, facecolor="white")
@@ -142,7 +145,9 @@ def main() -> None:
         "figure_png": str(png.resolve()),
         "figure_pdf": str(pdf.resolve()),
     }
-    (OUTPUT / "summary.json").write_text(json.dumps(record, indent=2) + "\n")
+    (OUTPUT / "summary_ec_158_240_158_260.json").write_text(
+        json.dumps(record, indent=2) + "\n"
+    )
     print(json.dumps({key: value for key, value in record.items() if key != "samples"}, indent=2))
 
 

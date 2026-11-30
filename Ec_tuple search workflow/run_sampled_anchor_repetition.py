@@ -125,6 +125,11 @@ def main():
     p.add_argument("--rail-b-results", type=Path, default=HERE/"readout/direct_ec/rail_b_step2/results.json")
     p.add_argument("--only-ec-b-mhz", type=float, nargs=2, metavar=("EC_B1", "EC_B2"))
     p.add_argument("--rail-a-bare-resonator-ghz", type=float, default=6.0)
+    p.add_argument("--expected-rail-b-resonator-ghz", type=float)
+    p.add_argument("--readout-feasible-only", action="store_true")
+    p.add_argument("--paired-anchor-extremes", action="store_true")
+    p.add_argument("--skip-hardware-reconciliation", action="store_true")
+    p.add_argument("--fixed-a-bounds-from-anchors", action="store_true")
     p.add_argument("--anchor-sampling", choices=("fractional", "random"), default="fractional")
     p.add_argument("--anchor-random-seed", type=int)
     p.add_argument(
@@ -234,6 +239,14 @@ def main():
                 "--fidelity-fallback-count",
                 "1" if a.anchor_ranking == "maximum_S1_worst_case" else "5",
             ]
+        if a.expected_rail_b_resonator_ghz is not None:
+            prepare_args.extend(["--expected-rail-b-resonator-ghz",str(a.expected_rail_b_resonator_ghz)])
+        if a.readout_feasible_only:
+            prepare_args.append("--readout-feasible-only")
+        if a.paired_anchor_extremes:
+            prepare_args.extend(["--paired-anchor-extremes","--fidelity-fallback-count","5"])
+        if a.fixed_a_bounds_from_anchors:
+            prepare_args.append("--fixed-a-bounds-from-anchors")
         if a.only_ec_b_mhz is not None:
             prepare_args.extend(["--only-ec-b-mhz", *map(str, a.only_ec_b_mhz)])
         command(
@@ -259,6 +272,8 @@ def main():
                 "--workers",
                 str(a.workers),
                 "--compact-and-prune",
+                *(["--skip-hardware-reconciliation"] if a.skip_hardware_reconciliation else []),
+                *(["--paired-anchor-extremes"] if a.paired_anchor_extremes else []),
             ],
             out / "post.log",
         )

@@ -36,6 +36,9 @@ SOURCE_COLORS = {
     "10": "#2CA25F",
     "11": "#984EA3",
 }
+ANCHOR_POLICY = "pointwise minimum aggregate S1 among five rail-A anchors with fidelity fallback"
+TITLE_POLICY = "pointwise minimum-S1 selection among five rail-A anchors"
+MARKED_ANCHOR_GHZ = 4.6
 
 
 def main() -> None:
@@ -150,7 +153,7 @@ def main() -> None:
     fig.suptitle(
         r"Gate maps on the rail-B EC grid at fixed $E_{C,A}/h=(158,240)$ MHz"
         "\n"
-        r"pointwise minimum-S1 selection among five rail-A anchors, target $g/h=5$ MHz",
+        + TITLE_POLICY + r", target $g/h=5$ MHz",
         fontsize=17,
         fontweight="semibold",
     )
@@ -238,8 +241,8 @@ def main() -> None:
         "schema": "rail-b-gate-maps-slide-v1",
         "fixed_ec_a_mhz": [158, 240],
         "selected_ec_b_mhz": list(SELECTED_B),
-        "anchor_policy": "pointwise minimum aggregate S1 among five rail-A anchors with fidelity fallback",
-        "marked_tuple_selected_anchor_frequency_ghz": 4.6,
+        "anchor_policy": ANCHOR_POLICY,
+        "marked_tuple_selected_anchor_frequency_ghz": MARKED_ANCHOR_GHZ,
         "target_g_mhz": 5.0,
         "calibrated_points": len(rows),
         "failed_points": len(failures),

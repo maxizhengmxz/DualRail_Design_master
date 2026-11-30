@@ -24,6 +24,9 @@ READOUT_A = HERE / "cavity_split_campaign_2026-11-09/readout/direct_ec/rail_a_st
 READOUT_B = HERE / "cavity_split_campaign_2026-11-09/readout/direct_ec/rail_b_step2_fr5p95/results.json"
 OUTPUT = ROOT / "output/ec_tuple_selection_slides/selected_tuple_cross_sections"
 SELECTED = (158, 240, 158, 226)
+CAMPAIGN_STATUS = None
+CASE_LABEL = "Best-case"
+PROVENANCE_WARNING = "Historical retained best-case campaign records are plotted; the promoted center has a separate corrected-cavity rerun."
 SOURCES = ("00", "01", "10", "11")
 COLORS = ("#E69F00", "#377EB8", "#2CA25F", "#984EA3")
 
@@ -40,6 +43,12 @@ def readout_grid(path: Path):
 
 
 def campaign_directories():
+    if CAMPAIGN_STATUS is not None:
+        payload = json.loads(Path(CAMPAIGN_STATUS).read_text())
+        return {
+            tuple(map(round, row["ec_a_mhz"])): Path(row["directory"])
+            for row in payload["jobs"] if row["state"] == "complete"
+        }
     payload = json.loads(SELECTIONS.read_text())
     return {
         tuple(map(round, row["ec_a_mhz"])): Path(row["source_repetition"])
@@ -155,7 +164,7 @@ def main():
     ]
     fig.legend(handles=legend, loc="outside lower center", ncol=4, frameon=False)
     fig.suptitle(
-        "Orthogonal cross-sections through "
+        CASE_LABEL + " orthogonal cross-sections through "
         + r"$(E_{C,A1},E_{C,A2},E_{C,B1},E_{C,B2})=(158,240,158,226)$ MHz",
         fontsize=15,
     )
@@ -172,6 +181,7 @@ def main():
 
     summary = {
         "schema": "selected-tuple-orthogonal-cross-sections-slide-v1",
+        "case_label": CASE_LABEL,
         "selected_ec_tuple_mhz": list(SELECTED),
         "fixed_a_valid_gate_points": len(b_records),
         "fixed_b_valid_gate_points": len(a_records),
@@ -180,7 +190,7 @@ def main():
         "shared_j_req_scale_mhz": [min(all_j), max(all_j)],
         "figure_png": str(png.resolve()),
         "figure_pdf": str(pdf.resolve()),
-        "provenance_warning": "Historical retained best-case campaign records are plotted; the promoted center has a separate corrected-cavity rerun.",
+        "provenance_warning": PROVENANCE_WARNING,
     }
     (OUTPUT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))

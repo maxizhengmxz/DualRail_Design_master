@@ -24,6 +24,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'Gnd-coupler+Floating-T')]
 from integrated_readout_range import frozen_model
 from floating_coupler.pairs import PairModel
 from floating_coupler.on_gate import secular_logical_shifts
+from studies.capacitance_allocation import normalize_nominal
 
 def metrics(pair,fc):
     d=pair.evaluate(fc)
@@ -34,12 +35,19 @@ def metrics(pair,fc):
         logical_00_11_detuning_mhz=float((h[0,0]-h[3,3])*1000),
         secular=secular_logical_shifts(d),physical=d['physical_exchange'])
 
-def run(source,nominal,output,values=None):
-    began=time.perf_counter();data=json.loads(Path(source).read_text());cell=json.loads(Path(nominal).read_text())
-    idle=cell['operating_points']['idle_off'];fc0=idle['bare_f01_ghz']['C']
+def run(source,nominal,output,values=None,off_upper_exclusive_ghz=None):
+    began=time.perf_counter();data=json.loads(Path(source).read_text())
+    cell=normalize_nominal(json.loads(Path(nominal).read_text()))
+    idle=cell['operating_points']['idle_off']
+    bare=idle.get('bare_f01_ghz',cell['physical'].get('bare_frequencies_ghz',{}))
+    if 'C' not in bare:raise ValueError('Nominal input needs the calibrated coupler bare frequency')
+    fc0=bare['C']
     request=cell.get('request',{})
     low=float(request.get('on_lower_exclusive_ghz',7.))+1e-5
-    high=float(request.get('off_upper_exclusive_ghz',10.))-1e-5
+    requested_high=float(request.get('off_upper_exclusive_ghz',10.))
+    authorized_high=requested_high if off_upper_exclusive_ghz is None else float(off_upper_exclusive_ghz)
+    if authorized_high<=low:raise ValueError('OFF upper bound must exceed the ON lower bound')
+    high=authorized_high-1e-5
     controls=np.array([idle['ej_ghz'][n] for n in ('A1','A2','C','B1','B2')])
     available=sorted(float(p) for p in data['solutions'])
     if not available:raise ValueError('No matched physical circuit in the allocation result')
@@ -48,7 +56,10 @@ def run(source,nominal,output,values=None):
     if any(str(float(p)) not in data['solutions'] for p in values):
         raise ValueError('Select only accepted physical fractions from the allocation result')
     selected=[('nominal',cell['physical'])]+[(str(float(p)),data['solutions'][str(float(p))]['physical']) for p in values]
-    result=dict(scope=__doc__,original_fc_ghz=fc0,search_bounds_ghz=[low,high],rail_ej_ghz=controls.tolist(),records=[])
+    result=dict(scope=__doc__,original_fc_ghz=fc0,search_bounds_ghz=[low,high],
+        requested_off_upper_exclusive_ghz=requested_high,
+        authorized_off_upper_exclusive_ghz=authorized_high,
+        rail_ej_ghz=controls.tolist(),records=[])
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     for label,physical in selected:
         model=replace(frozen_model(physical),ej=controls.copy())
@@ -101,4 +112,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',required=True)
     p.add_argument('--nominal',required=True);p.add_argument('--output',required=True)
     p.add_argument('--self-fractions',nargs='+',type=float)
-    args=p.parse_args();run(args.source,args.nominal,args.output,args.self_fractions)
+    p.add_argument('--off-upper-exclusive-ghz',type=float)
+    args=p.parse_args();run(args.source,args.nominal,args.output,args.self_fractions,
+                            args.off_upper_exclusive_ghz)

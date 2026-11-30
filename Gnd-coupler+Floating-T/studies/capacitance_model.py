@@ -13,6 +13,44 @@ INTENDED = (("A1", "A2"), ("A2", "C"), ("C", "B1"), ("A2", "B1"), ("B1", "B2"),
             ("A1", "r1"), ("A2", "r1"), ("B1", "r2"), ("B2", "r2"))
 
 
+def intended_pairs(physical):
+    """Return intended modal couplings using the circuit's resonator names.
+
+    Historical nominal records call the two resonators r1/r2, while integrated
+    seven-mode cells call them rA/rB.  Ownership is determined from the actual
+    pad-to-resonator links rather than from either naming convention.
+    """
+    resonators = tuple(physical["resonator_self_capacitances_ff"])
+    if len(resonators) != 2:
+        raise ValueError("Allocation requires exactly two resonators")
+    rail_pads = {
+        "A": {pad for name in ("A1", "A2") for pad in physical["pad_pairs"][name]},
+        "B": {pad for name in ("B1", "B2") for pad in physical["pad_pairs"][name]},
+    }
+    owners = {}
+    for resonator in resonators:
+        connected = set()
+        for edge in physical["physical_links"]:
+            endpoints = {edge["from"], edge["to"]}
+            if resonator in endpoints:
+                connected.update(endpoints - {resonator})
+        matches = [rail for rail, pads in rail_pads.items() if connected & pads]
+        if len(matches) != 1:
+            raise ValueError(
+                f"Cannot infer unique rail ownership for resonator {resonator!r}"
+            )
+        if matches[0] in owners:
+            raise ValueError(f"Multiple resonators are assigned to rail {matches[0]}")
+        owners[matches[0]] = resonator
+    if set(owners) != {"A", "B"}:
+        raise ValueError("Allocation requires one resonator linked to each rail")
+    return (
+        ("A1", "A2"), ("A2", "C"), ("C", "B1"), ("A2", "B1"), ("B1", "B2"),
+        ("A1", owners["A"]), ("A2", owners["A"]),
+        ("B1", owners["B"]), ("B2", owners["B"]),
+    )
+
+
 def self_fraction(physical, name):
     """Physical own-capacitance fraction; loaded EC is not its denominator."""
     a, b = physical["pad_pairs"][name]

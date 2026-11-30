@@ -9,7 +9,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT.parent)]
 
-from xm_cz.anchor_evaluator import evaluate_anchor_set
+from xm_cz.anchor_evaluator import evaluate_anchor_extremes, evaluate_anchor_set
 
 
 class AnchorEvaluatorTests(unittest.TestCase):
@@ -169,6 +169,48 @@ class AnchorEvaluatorTests(unittest.TestCase):
                     "fidelity_fallback_count": 2,
                 }
             )
+
+    def test_paired_extremes_share_screening_and_record_both_branches(self):
+        anchors = [
+            {
+                "anchor_id": name,
+                "anchor_hash": name,
+                "readout_operating_frequency_GHz": frequency,
+                "gate_logical_frequency_GHz": 0.145,
+                "fixed_A": {"name": name},
+            }
+            for name, frequency in (("best", 4.8), ("worst", 4.9))
+        ]
+        screened = [
+            {
+                "status": "screened",
+                "S1_position": {
+                    "S1": score,
+                    "intended_source_score": score,
+                    "maximum_logical_ratio": 0.1,
+                },
+            }
+            for score in (0.01, 0.04)
+        ]
+        calibrated = {
+            "status": "calibrated",
+            "final": {"raw_fidelity": 0.96, "postselected_fidelity": 0.9995},
+        }
+        with patch(
+            "xm_cz.anchor_evaluator.evaluate_ec",
+            side_effect=[*screened, calibrated, calibrated],
+        ) as evaluate:
+            result = evaluate_anchor_extremes(
+                {
+                    "rail_A_anchors": anchors,
+                    "logical_splittings_GHz": [0.145, 0.08],
+                }
+            )
+        self.assertEqual(result["best_case"]["selected_anchor"]["anchor_id"], "best")
+        self.assertEqual(result["worst_case"]["selected_anchor"]["anchor_id"], "worst")
+        self.assertTrue(result["best_case_passed_fidelity"])
+        self.assertTrue(result["worst_case_passed_fidelity"])
+        self.assertEqual(evaluate.call_count, 4)
 
 
 if __name__ == "__main__":
