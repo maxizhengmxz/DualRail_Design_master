@@ -4,6 +4,8 @@ Read the repository AGENTS.md, the [hardware workflow](../Gnd-coupler+Floating-T
 
 ## Reproduce the static result
 
+Run `python b1_only_cz_study/static_gate.py` from the repository root to reproduce the calibrated hold.
+
 Run this from the repository root in the project Python environment. The input captures the fixed Hamiltonian and idle controls from the saved five-mode p=0.10 allocation study. The archived channel record in the configuration is provenance.
 
 ```python
