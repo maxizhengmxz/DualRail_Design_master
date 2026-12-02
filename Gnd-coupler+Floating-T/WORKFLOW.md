@@ -75,6 +75,16 @@ fit/retain isolated-pair splitting targets at the supplied reference positions.
 Start from the three-body solution. Refine coupler capacitors/geometry within
 confirmed limits; keep rail idle and nominal gate positions fixed.
 
+`search_correct_channel_caps.py` uses the intended coupling in the verified
+common-coupling channel selection. Supply the same `--selection` and
+`--output` for the coarse and fine passes. For example, a channel selected
+at 12.5 MHz runs both passes at 12.5 MHz with no extra flag. An explicit
+`--target-g-mhz` or request `gate_target.S1_selection.target_g_mhz` must
+match that comparison. To change coupling, rerun channel selection at the
+new target and start with a fresh refinement output directory. The
+capacitor equations in this runner currently support the `10L–B20`
+channel. The stage 4 phase calibration still determines actual gate performance.
+
 **Temporary OFF objective:** the `0100 <-> 0010` entry of the canonical effective
 **four-physical-single-excitation** Hamiltonian (1000,0100,0010,0001), with C in
 its ground reference. Project directly from full dressed eigenstates. Retain
@@ -355,13 +365,22 @@ needed; never redesign capacitors during this calibration. Retain one joint
 four-rail idle setting and one common OFF bias for final acceptance. Keep original
 uncompensated controls as a diagnostic, not as the final integrated readout result.
 
+For `calibrate_idle.py`, each saved readout fit's `case` object can supply
+`readout_recalibration_bare_bounds_ghz: [[lo1, hi1], [lo2, hi2]]` in
+transmon order. These are positive, increasing bare-f01 intervals in GHz
+and intersect the native EJ-derived limits. Optionally set
+`bare_common_half_window_ghz` to bound the mean of the two bare frequencies
+around the case's `bare_frequency_guide_ghz`. The two transmons still retune
+independently within the intersection. The final shared-OFF check applies
+the same windows and records their slacks. The fields are optional for
+either rail.
+
 Then plot each readout constraint (H-score/hybridization, chi ratio, worst
 dispersive ratio, logical frequency, EJ/EC and applicable limits) across the
 case-specific idle center +/-100 MHz, with standalone pair+resonator and integrated
 seven-mode traces in each panel, using each case's own calibrated idle center.
-Keep the differential frequency setting fixed during each common-shift sweep;
-do not recalibrate at every point. Freeze geometry and other controls; do not
-invent frequency acceptance bounds or refit links at each point.
+Move the pair mean while keeping the calibrated differential setting,
+geometry and other controls fixed for this common-shift diagnostic.
 
 Run the A/B readout sweeps concurrently by default in two spawned processes,
 one rail sweep per process, with one BLAS thread in each. Use
