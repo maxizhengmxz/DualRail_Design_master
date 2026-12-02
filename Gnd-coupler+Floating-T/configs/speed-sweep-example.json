@@ -1,0 +1,37 @@
+{
+  "template_request": {
+    "loaded_ec_ghz": {"C": 0.4143468913070068},
+    "idle_bare_frequencies_ghz": {"C": 9.98},
+    "rail_ground_series_fraction": 0.5,
+    "local_levels": 5,
+    "ncut": 30,
+    "pair_cap_bounds_ff": [0.001, 40],
+    "coupler_loading_max": 0.45,
+    "rail_loading_per_coupler_max": 0.10,
+    "seed_grounded_three_body": {
+      "physical": {
+        "physical_links": [
+          {"from": "A22", "to": "C1", "capacitance_ff": 10.151256420900628},
+          {"from": "C1", "to": "B11", "capacitance_ff": 12.73862860195121},
+          {"from": "A22", "to": "B11", "capacitance_ff": 0.9461674034315016}
+        ]
+      }
+    }
+  },
+  "families": [
+    {
+      "name": "V1",
+      "loaded_ec_ghz": [0.165, 0.250, 0.160, 0.260],
+      "idle_frequencies_ghz": [4.61, 5.39],
+      "idle_isolated_splittings_mhz": [150, 90]
+    }
+  ],
+  "durations_ns": [60],
+  "seed_controls": [13.12498372170909, 19.935416476425175, 1.363406219600415, 0.2938677750252175, 6.8801, 9.9599, 4.872392857366221],
+  "seed_target_g_mhz": 8.333333333333334,
+  "long_point_seconds": 160,
+  "short_point_seconds": 160,
+  "max_geometry_trials": 1,
+  "nominal_coupling_seed_only": true,
+  "calibration_seconds_per_geometry": 60
+}

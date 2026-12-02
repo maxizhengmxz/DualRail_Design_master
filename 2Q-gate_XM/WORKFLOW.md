@@ -79,6 +79,13 @@ and definition version. Carry that same
 record into ON calibration and preserve it as design provenance during OFF
 analysis. It does **not** define what is nulled at OFF.
 
+The opt-in fast-CZ comparison also reports an extended score
+S1 + (selected auxiliary's unwanted nonlogical ratio-squared sum)/4 through
+core.cz_channel_policy.score_with_target_auxiliary. Logical-to-auxiliary edges
+already enter S1. Extended-score selection records require the explicit
+`provisional_auxiliary_eigenbasis` request option for coupler synthesis. The
+explicit-coupler study evaluates the score again in its own dressed basis.
+
 ## Explicit-coupler OFF policy: temporary physical exchange
 
 ON definitions and minimum-S1 selection above are unchanged. OFF is a separate

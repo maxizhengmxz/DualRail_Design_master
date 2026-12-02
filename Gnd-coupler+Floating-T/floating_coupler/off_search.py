@@ -3,6 +3,21 @@ import numpy as np
 from scipy.optimize import brentq,minimize_scalar
 
 
+def recover_off_root(evaluate, lower, upper, seed):
+    """Follow the known OFF branch, skipping invalid projections near ON."""
+    for left in (max(lower, seed - .25), lower):
+        samples = []
+        for frequency in np.linspace(left, upper, 9):
+            try:
+                samples.append((frequency, evaluate(float(frequency))))
+            except (ValueError, np.linalg.LinAlgError):
+                continue
+        for a, b in zip(samples[:-1], samples[1:]):
+            if a[1] * b[1] < 0:
+                return brentq(evaluate, a[0], b[0], xtol=1e-10)
+    raise ValueError('No physical OFF root in finite valid branch samples')
+
+
 def exchange_roots(function,grid,tolerance=1e-6):
     grid=np.asarray(grid,dtype=float)
     if len(grid)<3 or np.any(np.diff(grid)<=0):raise ValueError('Supply at least three increasing scan points')

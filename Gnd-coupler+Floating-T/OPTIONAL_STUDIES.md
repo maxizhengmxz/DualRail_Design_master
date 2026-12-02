@@ -336,3 +336,23 @@ See [GATE_SENSITIVITY_STUDIES.md](GATE_SENSITIVITY_STUDIES.md).
 `studies/b_gate_detuning.py` sweeps B detuning on saved physical hardware;
 its phase-recalibration companion changes B mean at fixed duration/coupler.
 This is independent of capacitance allocation and never runs automatically.
+
+### Exact-duration speed campaign (provisional)
+
+See [SPEED_SWEEP.md](SPEED_SWEEP.md) for the input example and run instructions.
+`speed_campaign.py --config <inputs.json> --output <fresh-folder>` explicitly
+launches up to two tuple workers. The input supplies tuples, idle frequencies,
+isolated idle splittings, durations and deadlines.
+Run long to short and reuse geometry starts. Both selected-first and balanced
+objectives share spectra, with balanced defined as the equal-weight mean of raw
+and postselected fidelity. Duration is immutable; calibrate phase pi with B and
+coupler EJ only. Refit physical capacitances while preserving loaded rail ECs.
+Select targets with the explicitly provisional extended common-g score, then
+evaluate actual five-mode fidelity in the auxiliary eigenbasis. If toy screening
+has no eligible target, a previous target can support diagnostic calculations
+only: mark selection unverified. The inherited toy charge-J guard is diagnostic,
+not a capacitor-loading bound. No 99.9% early stop applies to this study.
+Stop geometry refinement at finite budgets or 1e-4 objective improvement.
+Retain unsuccessful attempts; they do not establish physical infeasibility.
+Audit fixed controls and locally phase-correct B at the same duration/coupler.
+`studies/speed_report.py` builds CSV/JSON, plots and an A4 PDF from checkpoints.

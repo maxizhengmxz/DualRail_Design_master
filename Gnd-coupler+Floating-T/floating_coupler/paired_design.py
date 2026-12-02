@@ -7,13 +7,14 @@ global minimum over all island layouts. Rail ECs/idle splittings are preserved.
 from dataclasses import replace
 
 import numpy as np
-from scipy.optimize import least_squares
+from scipy.linalg import eigh
+from scipy.optimize import least_squares, linear_sum_assignment
 
 from .design import ej_for_frequency
 from .model import FULL, SCALE, build_model
 from .pairs import PairModel
 from .on_gate import energy_axis_matter_hamiltonian
-from .channel_policy import channel_indices,require_selection,selection_from_request,interaction_scores,off_target_definition,require_off_definition
+from .channel_policy import require_selection,selection_from_request,interaction_scores,off_target_definition,require_off_definition
 
 
 def off_channel(detail):
@@ -26,7 +27,31 @@ def off_channel(detail):
     return result
 
 
-def channel_scores(detail, source, auxiliary):
+def auxiliary_eigenbasis(ham, labels):
+    """Provisional auxiliary rotation with unique maximum-overlap branch labels.
+
+    Logical axes are already aligned. Rotate the auxiliary block AND every
+    connection to it. Label assignment is explicit and its weights are saved
+    so ambiguous branches can be diagnosed. The Hamiltonian spectrum is exact.
+    """
+    indices = [i for i, label in enumerate(labels) if label.startswith(('A', 'B'))]
+    _, vectors = eigh(ham[np.ix_(indices, indices)])
+    _, columns = linear_sum_assignment(-abs(vectors)**2)
+    rotation = vectors[:, columns]
+    for i in range(len(indices)):
+        if rotation[i, i] < 0:
+            rotation[:, i] *= -1
+    transform = np.eye(len(ham))
+    transform[np.ix_(indices, indices)] = rotation
+    metadata = dict(
+        provisional=True, auxiliary_labels=[labels[i] for i in indices],
+        assigned_reference_weights=(abs(np.diag(rotation))**2).tolist(),
+        rotation=rotation.tolist(),
+        tracking='Unique maximum-overlap assignment to canonical pair auxiliary references at each bias')
+    return transform.T @ ham @ transform, transform, metadata
+
+
+def channel_scores(detail, source, auxiliary, *, diagonalize_auxiliaries=False):
     """Shared toy S1/S2 formula in this explicitly retained dressed basis.
 
     Actual fixed-hardware score at this bias, not a common-g design certificate.
@@ -34,13 +59,51 @@ def channel_scores(detail, source, auxiliary):
     """
     ham=energy_axis_matter_hamiltonian(detail)
     labels=detail['reference_labels']
+    basis_metadata = None
+    if diagonalize_auxiliaries:
+        ham, _, basis_metadata = auxiliary_eigenbasis(ham, labels)
     logical=[labels.index(x) for x in ('00','01','10','11')]
     scores=interaction_scores(np.diag(ham),ham,logical,labels.index(source),
                               labels.index(auxiliary),active_mask=abs(ham)>1e-12)
+    scores.update(all_transition_ratios(ham,labels,source,auxiliary))
+    if basis_metadata is not None:
+        scores['provisional_auxiliary_basis'] = basis_metadata
     return dict(scores,source_logical=source,auxiliary=auxiliary,
                 intended_g_mhz=float(abs(ham[labels.index(source),labels.index(auxiliary)])*1000),
-                score_basis_id=f"retained-dressed-matter-{len(labels)}",
+                score_basis_id=f"retained-dressed-matter-{len(labels)}" + ('-auxiliary-eigenbasis-provisional' if diagonalize_auxiliaries else ''),
                 scope='Actual fixed-hardware bias diagnostic; common-g selection must be evaluated separately')
+
+
+def mixing_ratio(row, scope):
+    """Read the requested unintended-mixing diagnostic at the actual gate bias."""
+    scores = row['actual_bias_score_diagnostics']
+    if scope == 'gate':
+        auxiliary = scores.get('maximum_auxiliary_ratio')
+        return np.inf if auxiliary is None else max(scores['maximum_logical_ratio'], auxiliary)
+    return scores['maximum_all_transition_ratio' if scope == 'all' else 'maximum_logical_ratio']
+
+
+def all_transition_ratios(ham,labels,source,auxiliary):
+    """All retained reference pairs, including auxiliary and one-excitation edges.
+
+    Exclude only the intended edge. Use the same 1e-12 GHz nonzero cutoff as
+    logical-origin scoring. An active zero-detuning edge receives a finite
+    numerical denominator floor so constrained optimizers can recover.
+    """
+    i,j=np.triu_indices(len(labels),1)
+    active=abs(ham[i,j])>1e-12
+    a,b=labels.index(source),labels.index(auxiliary)
+    active &= ~(((i==a)&(j==b))|((i==b)&(j==a)))
+    i,j=i[active],j[active]
+    if not len(i):
+        return dict(maximum_all_transition_ratio=0.,maximum_all_transition_edge=None)
+    detuning=ham[i,i]-ham[j,j]
+    ratios=abs(ham[i,j])/np.maximum(abs(detuning),1e-15)
+    k=int(np.argmax(ratios));u,v=int(i[k]),int(j[k])
+    return dict(maximum_all_transition_ratio=float(ratios[k]),
+                maximum_all_transition_edge=dict(source=labels[u],destination=labels[v],
+                    g_mhz=float(ham[u,v]*1000),detuning_mhz=float(detuning[k]*1000)),
+                all_transition_ratio_scope='Every retained off-diagonal pair above 1e-12 GHz, excluding only intended source/auxiliary')
 
 
 def selected_channel(detail, source=None, target=None, *, selection=None):

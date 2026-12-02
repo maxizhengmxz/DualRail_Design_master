@@ -4,7 +4,6 @@ from functools import lru_cache
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.linalg import eigh
 
 from .on_gate import dressed_on_spectrum, dressed_on_metrics, dressed_on_metrics_many
 from .on_gate import energy_axis_matter_hamiltonian
@@ -144,6 +143,19 @@ class PhaseCalibration:
     @lru_cache(maxsize=128)
     def spectrum(self, fb):
         energy, coefficients, detail = dressed_on_spectrum(self.model, fb, self.fc, self.basis)
+        if self.model is not None and self.model.electrostatics.get('provisional_auxiliary_eigenbasis',False):
+            from .paired_design import auxiliary_eigenbasis,channel_scores
+            # Only the auxiliary projection changes. The logical propagation
+            # uses the same dressed spectrum and logical reference amplitudes.
+            ham=energy_axis_matter_hamiltonian(detail)
+            _,transform,metadata=auxiliary_eigenbasis(ham,detail['reference_labels'])
+            target=detail['reference_labels'].index(self.selection.auxiliary)
+            names=metadata['auxiliary_labels']
+            detail['selected_channel_score_diagnostics']=channel_scores(
+                detail,self.selection.source_logical,self.selection.auxiliary,diagonalize_auxiliaries=True)
+            detail['on_auxiliary_coefficients'][self.selection.auxiliary]=sum(
+                transform[detail['reference_labels'].index(name),target]*np.asarray(detail['on_auxiliary_coefficients'][name])
+                for name in names)
         if self.minimum_midpoint_b20 is None:
             return energy, coefficients, {"overlap":detail["minimum_subspace_overlap"],
                 "score_diagnostics":detail.get('selected_channel_score_diagnostics')}

@@ -213,6 +213,19 @@ def interaction_scores(energies, interaction, logical_indices, intended_source,
             'maximum_auxiliary_ratio': maxima[4]}
 
 
+def score_with_target_auxiliary(scores):
+    """Opt-in comparison score including target-auxiliary unwanted excursions.
+
+    Preserve the original four-input S1 normalization. Add one quarter of the
+    selected auxiliary's sum toward nonlogical destinations. Its edges toward
+    logical inputs already enter S1, so do not add those a second time.
+    Standard S1 selection remains separate until an extended-policy selection
+    record is explicitly supported. A degenerate undefined S2 cannot rank.
+    """
+    extra = scores['score_parts'][-1]['nonlogical']
+    return None if extra is None else float(scores['S1'] + extra / 4)
+
+
 @dataclass(frozen=True)
 class Crossing:
     """Path diagnostic only; cannot be passed off as an S1 candidate."""
@@ -259,13 +272,18 @@ class ChannelSelection:
     definition_version: str = DEFINITION_VERSION
     selection_rule: str = SELECTION_RULE
     score_kind: str = SCORE_KIND
+    provisional: bool = False
+    extended_score: float | None = None
 
     def __post_init__(self):
         if self.source_logical not in LOGICAL_ORDER or self.auxiliary not in AUXILIARY_OCCUPATIONS:
             raise ValueError('Explicit logical source and physical auxiliary are required')
         if self.moved_pair not in PAIR_ORDER:
             raise ValueError('Specify the moved pair A or B')
-        if self.definition_version != DEFINITION_VERSION or self.selection_rule != SELECTION_RULE:
+        extended = (self.provisional and self.selection_rule == 'minimum_extended_score_at_common_intended_g'
+                    and self.score_kind == SCORE_KIND and self.extended_score is not None
+                    and np.isfinite(self.extended_score) and self.extended_score >= 0)
+        if self.definition_version != DEFINITION_VERSION or (self.selection_rule != SELECTION_RULE and not extended):
             raise ValueError('Superseded channel policy: rerank verified candidates by S1 at common intended g')
         if self.score_kind != SCORE_KIND:
             raise ValueError('A normalized S1 estimate is diagnostic, not a verified common-g selection')
@@ -288,11 +306,16 @@ class ChannelSelection:
             raise ValueError('Record the score basis and common comparison conditions')
 
     def to_dict(self):
-        return dict(asdict(self), physical_auxiliary=AUXILIARY_OCCUPATIONS[self.auxiliary],
+        record = asdict(self)
+        # Preserve the standard S1 record shape for existing callers and saved inputs.
+        if not self.provisional and self.extended_score is None:
+            del record['provisional'], record['extended_score']
+        return dict(record, physical_auxiliary=AUXILIARY_OCCUPATIONS[self.auxiliary],
                     logical_order=list(PAIR_ORDER))
 
 
 def require_selection(value):
+    """Decode either selection record for inspection and explicit study use."""
     if isinstance(value, ChannelSelection):
         return value
     if not isinstance(value, Mapping):
@@ -312,7 +335,11 @@ def require_selection(value):
 
 
 def selection_from_request(request):
-    return require_selection(request.get('channel_selection') or request.get('gate_target', {}).get('channel_selection'))
+    """Require the existing study opt-in for an extended-score selection."""
+    selected = require_selection(request.get('channel_selection') or request.get('gate_target', {}).get('channel_selection'))
+    if selected.selection_rule != SELECTION_RULE and not request.get('provisional_auxiliary_eigenbasis', False):
+        raise ValueError('An extended-score selection requires the explicit provisional auxiliary-eigenbasis study option')
+    return selected
 
 
 def select_channel(candidates: Sequence[S1Candidate], *, moved_pair, auxiliary,

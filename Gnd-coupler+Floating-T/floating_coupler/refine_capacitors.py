@@ -16,8 +16,9 @@ from .mixed_electrostatics import mixed_circuit, mixed_budget
 from .design import ej_for_frequency
 from .pairs import PairModel
 from .on_gate import energy_axis_matter_hamiltonian, secular_logical_shifts
-from .paired_design import channel_scores,off_channel
+from .paired_design import channel_scores,off_channel,auxiliary_eigenbasis
 from .channel_policy import require_selection,off_target_definition
+from core.cz_channel_policy import score_with_target_auxiliary
 
 
 class CompensatedCircuit:
@@ -120,6 +121,23 @@ class DesignEvaluator:
         h_on=energy_axis_matter_hamiltonian(on);h_off=energy_axis_matter_hamiltonian(off)
         sec=secular_logical_shifts(off)
         scores=on['selected_channel_score_diagnostics']
+        if self.circuit.request.get('provisional_auxiliary_eigenbasis',False):
+            on['canonical_reference_score_diagnostics']=scores
+            scores=channel_scores(on,self.selection.source_logical,self.selection.auxiliary,diagonalize_auxiliaries=True)
+            on['selected_channel_score_diagnostics']=scores
+            h_on,_,_=auxiliary_eigenbasis(h_on,labels)
+            on['canonical_selected_cz_channel']=on['selected_cz_channel']
+            on['selected_cz_channel']=dict(on['selected_cz_channel'],
+                g_mhz=float(h_on[i,k]*1000),detuning_mhz=float((h_on[i,i]-h_on[k,k])*1000),
+                score_basis_id=scores['score_basis_id'],provisional=True)
+        extended_score=score_with_target_auxiliary(scores)
+        auxiliary_ratio=scores['maximum_auxiliary_ratio']
+        # Auxiliary-only degeneracy leaves standard S1 intact. The optional
+        # auxiliary diagnostics remain unavailable until that degeneracy clears.
+        auxiliary_score=(None if extended_score is None
+                         else sum(part['nonlogical'] for part in scores['score_parts'])/4)
+        gate_ratio=(None if auxiliary_ratio is None
+                    else max(scores['maximum_logical_ratio'],auxiliary_ratio))
         metrics=dict(g_on_mhz=float(h_on[i,k]*1000),detuning_on_mhz=float((h_on[i,i]-h_on[k,k])*1000),
                      g_off_mhz=off_channel(off)['g_mhz'],detuning_off_mhz=off_channel(off)['detuning_mhz'],
                      logical_exchange_off_mhz=off['logical_exchange']['g_mhz'],
@@ -128,6 +146,10 @@ class DesignEvaluator:
                      selected_cz_detuning_off_mhz=float((h_off[i,i]-h_off[k,k])*1000),
                      logical_zz_hz=sec['secular_zz_hz'],secular_well_identified=sec['well_identified'],
                      on_maximum_unintended_ratio=scores['maximum_logical_ratio'],on_S1=scores['S1'],
+                     on_maximum_all_transition_ratio=scores['maximum_all_transition_ratio'],
+                     on_extended_score=extended_score,
+                     on_unwanted_auxiliary_score=auxiliary_score,
+                     on_maximum_gate_ratio=gate_ratio,
                      on_minimum_overlap=on['minimum_subspace_overlap'],off_minimum_overlap=off['minimum_subspace_overlap'],
                      rail_loading_sum=sum(physical['full_branch_budget'][n]['specified_links_loading_fraction'] for n in ('A2','B1')),
                      own_coupler_fraction=physical['rail_link_budget']['C']['own_fraction'])

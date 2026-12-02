@@ -151,6 +151,9 @@ The user's requested future threshold stop refers to **postselected fidelity
 separate from this precision fix: preserve raw fidelity and survival reporting,
 and generate a frequency-duration image whenever an explicit full search runs.
 
+For a comparison across fixed hold durations and rail EC tuples, use the
+[optional speed sweep](#static-cz-fidelity-versus-exact-gate-duration).
+
 ## 5. Seven-mode validation
 
 First design each rail-pair plus shared resonator independently under the
@@ -358,6 +361,38 @@ Use current results and explicit validation status, not the reference case
 numbers. Render and inspect every page. No optimization runs during reporting.
 
 ## Optional post-design studies
+
+### Static CZ fidelity versus exact gate duration
+
+Use [speed_campaign.py](speed_campaign.py) when the request is to compare
+achievable five-transmon static CZ fidelity across gate durations for one or
+more loaded rail EC tuples. Run it explicitly after obtaining an A2-C-B1
+capacitor seed (stage 2). It synthesizes candidate five-transmon geometries
+and calibrates the gate at each fixed duration. The sweep does not launch
+readout integration or seven-mode validation.
+
+Supply the loaded EC tuple in A1, A2, B1, B2 order, the A/B bare idle
+frequencies, the isolated idle splittings, the loading limits, and the
+durations in descending order for continuation. Rail ECs and idle splittings
+are held fixed within each family. The search can vary the three coupler-path
+links and loaded coupler EC, compensates the rail capacitances, re-nulls
+physical OFF, and tunes coupler ON and the B common frequency to reach
+conditional phase pi at the requested hold. The target screen uses the
+provisional extended common-coupling score from the optional study.
+
+The **selected** objective maximizes post-selected fidelity. The
+**balanced** objective maximizes the equal-weight mean of raw and
+post-selected fidelity. Both report raw fidelity, post-selected fidelity,
+and logical survival. Candidate trials and phase calibration are bounded, so
+the curves are best-found results. The higher-basis audit holds the geometry,
+coupler bias, and duration fixed and permits a local B frequency phase
+correction. Failed screens and unresolved audits are retained in the output.
+
+See the [speed-study run instructions](SPEED_SWEEP.md)
+for an example input, commands, and report conventions. The standard
+single-design path above still uses the selected S1 channel.
+
+### Other optional studies
 
 Parasitic compensation uses the minimum-movement policy in PARASITICS.md.
 This is an optional post-design study, enabled only on explicit request.
