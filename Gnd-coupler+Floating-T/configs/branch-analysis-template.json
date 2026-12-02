@@ -1,0 +1,16 @@
+{
+  "coupler_on_ghz": [],
+  "b_mean_ghz": [null, null],
+  "b_differential_mhz": [null, null],
+  "b_on_split_mhz": [null, null],
+  "hold_ns": [null, null],
+  "continuation_step_mhz_mhz_ns": [null, null, null],
+  "agreement_mhz_mhz_ns": [null, null, null],
+  "max_link_step_ghz": 0.005,
+  "mean_samples": 3,
+  "differential_samples": 3,
+  "hold_samples": 141,
+  "refinements": 6,
+  "max_candidates": 6,
+  "wall_seconds": 600
+}

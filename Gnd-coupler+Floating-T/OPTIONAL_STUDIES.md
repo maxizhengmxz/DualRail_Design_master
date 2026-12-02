@@ -356,3 +356,157 @@ Stop geometry refinement at finite budgets or 1e-4 objective improvement.
 Retain unsuccessful attempts; they do not establish physical infeasibility.
 Audit fixed controls and locally phase-correct B at the same duration/coupler.
 `studies/speed_report.py` builds CSV/JSON, plots and an A4 PDF from checkpoints.
+
+## Phase-calibrated coupler-sweep branches
+
+Use this specialist diagnostic by explicit request on a saved five-body gate.
+It examines a jump in the best calibrated controls as the coupler ON frequency
+changes. Freeze the physical capacitors, loaded ECs, charge couplings, A controls
+and selected logical source and auxiliary. At each fixed coupler ON bias, vary
+both bare B frequencies and the static hold. Save bare B1 and B2, B mean and
+signed B1 minus B2, the isolated B splitting evaluated at the ON controls,
+hold, phase residual, raw and post-selected fidelity, and survival for each
+candidate. These are static ON gates in the same coupler-dressed logical frame.
+
+### Run on a new circuit
+
+Use a completed stage 4.1 `geometry-selection.json` and fill a copy of the
+[settings template](configs/branch-analysis-template.json). Specify the ON
+biases, B mean and signed differential, B isolated splitting at ON, and hold
+bounds. Set the link step limit and the tighter bidirectional agreement
+tolerances for bare B1, bare B2 and hold in MHz, MHz and ns. The optional
+`min_b1_ghz` is a case filter. The runner uses the loaded ECs, charge matrix,
+idle bare references, selected channel and nominal ON witness directly from
+the supplied circuit. It neither searches for a capacitor geometry nor
+reads historical result files.
+
+```powershell
+python "Gnd-coupler+Floating-T/branch_analysis.py" --circuit geometry-selection.json --settings branch-settings.json --output "Gnd-coupler+Floating-T/output/branch-study"
+python "Gnd-coupler+Floating-T/studies/branch_report.py" --input "Gnd-coupler+Floating-T/output/branch-study/branches.json" --output "Gnd-coupler+Floating-T/output/branch-study/report"
+```
+
+The new runner combines an independent bounded grid at each requested bias
+with the nominal and previous-bias phase transfers. It uses the regular
+dressed evaluator and the next larger verification basis. `branches.json`
+contains the frozen input, settings, ranked audited candidates, failed
+attempts, directional path evidence and transition classifications. The
+report reads that file and writes a PDF and a ranked CSV. It shows winners
+and the tracked competitors near a supported switch, with five sampled
+positions of context when those paths were found. The CSV retains all
+stored candidates. Use the link evidence to distinguish an unresolved
+continuation from a verified change of branch. The historical specialist
+rescues below used additional grids and targeted case checks.
+
+### Search and numerical audit
+
+1. Search independent seeds at spaced coupler anchors and carry verified
+   nearby starts to the intervening biases. Explore both signs of B detuning.
+   At fixed coupler and B frequencies, reuse the dressed spectrum to scan hold
+   time and bracket several conditional-phase-pi roots. Check the signed phase
+   across each bracket to avoid wrapping at a discontinuity. Use bounded
+   local raw-fidelity refinement in B mean, B differential and hold. Retain
+   seed provenance and misses. Save the top three distinct valid candidates
+   where found and the coverage at each bias.
+2. Retain phase pi and the selected-channel validity screens. Audit raw
+   fidelity, post-selected fidelity and survival at unchanged controls in a
+   larger basis. If needed, transfer phase locally by adjusting B mean
+   while holding coupler bias, hold and B differential fixed, then recheck
+   the same metrics. Use the workflow's `1e-4` absolute probability agreement.
+   Record an audit failure or unresolved classification if those checks fail.
+   The Design 7 even-parity evaluator is a symmetry reduction of its retained
+   Hamiltonian. Compare it with the full evaluator at the same controls and
+   basis before using it for new evidence.
+
+### Branch identity, switches, and gaps
+
+1. Rank by audited raw fidelity at each bias. Keep branch labels independent
+   of rank. Continue each candidate from its prior controls and local trend
+   in bare B1, signed B1 minus B2, and hold. Check continuity in bare B2 as
+   well. Apply local phase correction first. If it fails, try a smaller
+   coupler step and then a bounded local refit. Save the prediction, method,
+   corrected point, and any change of the operating controls.
+2. At a proposed winner switch, trace both branches through the interval.
+   A switch is supported when both audited paths persist and their fidelity
+   ordering reverses. Mark a close ordering or missing comparison explicitly.
+   Retain switch-related runners-up and at least five checked points past
+   the crossing on each side where the sweep permits. Distinguish continuous
+   changes on one branch from jumps between branches.
+3. A similar B1 frequency or nearby endpoint does not establish identity.
+   For a proposed join across missing samples or across saved labels,
+   replay in both directions on a common finer grid. Require phase-pi and
+   audited controls that agree at the endpoints and along the shared path.
+   Avoid merging labels that coexist as distinct solutions at the same
+   bias. Keep unresolved gaps open. Save accepted links and switch evidence
+   separately from the plot so a renderer can use stable colors without
+   deciding identity itself.
+
+Show raw and post-selected infidelity, hold, and both bare B frequencies
+over the full coupler range. Use a consistent color for a verified branch.
+Draw lines only through verified continuations. Keep the separate candidates
+for a close switch visible at common biases. Label the plotted subset and
+keep the full ranked pool in saved data. A finite search can miss roots or
+paths between sampled points.
+
+### Historical Design 7 reproduction record
+
+These references record the original campaign. They are optional for
+historical reproduction and can be removed from local storage without
+affecting the supported runner, renderer or tests. Exact reconstruction of
+the original figures would require those historical inputs and checkpoints.
+
+- **Case and grid.** The source is the Design 7 gate at the saved nominal
+  `(0, 0)` of the 99%-raw operating-map study. The reference loader asserts
+  zero-based candidate index 6 in `raw45-15h/absolute-99/most-robust.json`
+  and reads `operating-maps/region-01/A+000.json` under the same folder for
+  the nominal raw-optimized gate. Freeze that saved circuit and A controls.
+  The case swept 6.5–7.5 GHz at 5 MHz, with an additional 6.5555 GHz sample,
+  50 MHz anchors, and 10–150 ns allowed holds. The reported set restricts
+  bare B1 to at least 5.1 GHz. The 70–100 MHz isolated B splitting at ON,
+  the retained basis, auxiliary projection convention and gate screens
+  belong to this case. Preserve them for a replay.
+- **Run order.** The historical sources live under
+  `output/fresh-240-158-172-242-40ns/`. The main sequence uses
+  `design7_top3_anchor_scan.py`, then `design7_top3_refine.py` and its
+  `--neighbors` and `--repair` passes, followed by
+  `report_design7_top3_branches.py` to build the merged ranked pool.
+  Retain the local `design7_check_branch_switch.py` results used around
+  6.715–6.720 GHz. Run `design7_full_switch_audit.py` for both directions
+  of winner changes and `report_design7_full_switches.py --followups` for
+  changes found after reranking.
+  `design7_trace_switch_extensions.py`, `design7_replay_switch_extensions.py`,
+  and `design7_verify_branch_gaps.py` produce the paths and bridge decisions.
+  The gap runner's `--rescue` pass retries unresolved paths on alternate
+  finer grids. Keep the supplemental `design7_audit_first_green.py`
+  (including `--recheck`), `design7_audit_operating_jumps.py` (including
+  `--replay`), and `design7_check_blue_ochre.py` (including `--shared`)
+  checks with the main continuation data. The blue/ochre script remains
+  in the historical case directory alongside the source archive. Its
+  common-window comparison tests the branches at identical coupler biases
+  with overlapping authorized tuning bounds.
+- **Known regression check.** In the saved `6.520–6.525 GHz` switch,
+  the continuations CSV contains five retained points for each of the two
+  branches, and the continuity CSV records successful bidirectional links
+  for both. Compare their bare B controls and hold at common biases when
+  replaying the switch. As an unresolved-case check, the saved continuity
+  CSV leaves the outgoing label 10 link over `6.715–6.720 GHz` open.
+- **Artifacts.** Under `output/design7-full-branch-switches/`, keep
+  `cross-checks.json`, `followups.json`, and the `continuations/` records
+  including `replayed/`, `gaps/summary.json`, `first-green-check/`,
+  `operating-jump-audit/` and `blue-ochre-check/`. The main continuation
+  PDF and its two CSVs are in `continuations/report/`. The later
+  operating-jump recheck has its own report and CSV under
+  `continuations/operating-jump-audit/report/`. Use
+  `report_design7_switch_continuations.py` and
+  `report_design7_operating_jumps.py` for their respective saved-data
+  renders in a copy of the historical tree. Keep the input circuit, nominal
+  witness, ranked search checkpoints and verification records together.
+- **Source provenance.** `output/retained-fast-cz-sources-20261202.tar.xz`
+  is a source-only snapshot. Its manifest gives the base commit
+  `90c8297c59eee5e3cde5cdf66e0a3b4671e67be3`, file hashes and dependency
+  lists. The archive SHA-256 is
+  `7cf5d9b66dc8d369ca0cc864aa125c9d315d15d73621ced2a9f9641edc16f536`.
+  For historical reproduction, use the recorded base and snapshot in a
+  disposable tree, plus the saved input and result directories. Keep the
+  supplemental case scripts and records alongside it. The historical
+  renderer includes explicit case-label revisions. For a fresh analysis,
+  make those decisions in the continuation record and render from it.

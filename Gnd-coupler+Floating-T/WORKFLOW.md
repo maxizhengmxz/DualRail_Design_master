@@ -452,6 +452,18 @@ See the [speed-study run instructions](SPEED_SWEEP.md)
 for an example input, commands, and report conventions. The standard
 single-design path above still uses the selected S1 channel.
 
+### Phase-calibrated coupler-sweep branches
+
+Run this specialist diagnostic only on explicit request, after selecting a
+five-body circuit in stage 4.1 or supplying an equivalent saved gate. Freeze
+the capacitor network, stationary rail and selected CZ channel. Step the
+coupler ON frequency, recalibrate both B biases and hold time, and check
+whether a change in the highest-fidelity gate is a switch between continuable
+solutions. Use [branch_analysis.py](branch_analysis.py) with the selected
+five-body circuit and explicit sweep settings. See the
+[branch analysis record](OPTIONAL_STUDIES.md#phase-calibrated-coupler-sweep-branches)
+for commands, tracking, audit, and historical Design 7 provenance.
+
 ### Other optional studies
 
 Parasitic compensation uses the minimum-movement policy in PARASITICS.md.
