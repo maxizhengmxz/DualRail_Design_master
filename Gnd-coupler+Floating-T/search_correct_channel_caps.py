@@ -129,6 +129,7 @@ def optimize(evaluator,start,mode,output,maxiter=70,off_upper_ghz=10.,ec_lower_g
     return dict(off_definition=off_target_definition('five'),mode=mode,start=list(start),success=bool(fit.success),message=str(fit.message),
                 seconds=time.time()-began,evaluations=evaluator.calls,
                 feasible=feasible(er,ir),residual_accuracy_hz=RESIDUAL_HZ,target_g_mhz=target_g_mhz,
+                optimizer_maxiter=maxiter,
                 equality_residuals=er.tolist(),minimum_inequality=float(min(ir)),result=row)
 
 
@@ -141,7 +142,8 @@ def _run_start(task):
     try:
         result=optimize(DesignEvaluator(circuit,selection,task['basis']),task['start'],
                         task['mode'],task['progress'],off_upper_ghz=task['off_upper'],
-                        ec_lower_ghz=task['ec_lower'],target_g_mhz=selection['target_g_mhz'])
+                        ec_lower_ghz=task['ec_lower'],target_g_mhz=selection['target_g_mhz'],
+                        maxiter=task.get('maxiter',70))
         json.dumps(result,allow_nan=False)
         return result
     except (ValueError,np.linalg.LinAlgError) as error:
@@ -164,12 +166,26 @@ def capacitor_starts(request, selection):
         off, on = base[-2:]
         if 0 < on < off:
             starts.insert(0, [ca, cb, direct, coupling_ec, on, off, b_gate])
+    # Extra starts use the same coordinates and acceptance rules as the
+    # generated starts. Validate them before dispatching any workers.
+    for start in request.get('additional_refinement_starts', []):
+        try:
+            controls = np.asarray(start, dtype=float)
+        except (TypeError, ValueError) as error:
+            raise ValueError('Each extra refinement start needs seven finite coordinates') from error
+        if controls.shape != (7,) or not np.isfinite(controls).all():
+            raise ValueError('Each extra refinement start needs seven finite coordinates')
+        starts.append(controls.tolist())
     return starts
 
 
 def run(request,selection,output,stage='coarse',mode='cancel',off_upper_ghz=10.,ec_lower_ghz=.15,
-        workers=4,target_g_mhz=None):
+        workers=4,target_g_mhz=None,*,maxiter=None):
     if mode=='zz-diagnostic':mode='zz'
+    if maxiter is None:
+        maxiter = 70 if stage == 'coarse' else 40
+    if type(maxiter) is not int or maxiter < 1:
+        raise ValueError('The optimizer iteration limit must be a positive integer')
     request_data,selected,circuit=prepare(request,selection,target_g_mhz)
     target_g_mhz=selected['target_g_mhz']
     folder=Path(output);folder.mkdir(parents=True,exist_ok=True)
@@ -191,7 +207,8 @@ def run(request,selection,output,stage='coarse',mode='cancel',off_upper_ghz=10.,
                for k,value in provenance.items() if k!='basis'):
             raise ValueError('Source or physics inputs changed; use a fresh output directory')
     else:input_path.write_text(json.dumps(provenance,indent=2))
-    (folder/f'{stage}-inputs.json').write_text(json.dumps(provenance,indent=2))
+    stage_inputs = provenance | {'optimizer_maxiter': maxiter}
+    (folder/f'{stage}-inputs.json').write_text(json.dumps(stage_inputs,indent=2))
     if stage=='coarse':
         for key in (['cancel','zz'] if mode=='both' else [mode]):
             evaluator=DesignEvaluator(circuit,selected,COARSE)
@@ -200,6 +217,7 @@ def run(request,selection,output,stage='coarse',mode='cancel',off_upper_ghz=10.,
                         selection_sha256=hashlib.sha256(Path(selection).read_bytes()).hexdigest(),
                         basis=COARSE,start=start,mode='cancel' if key=='cancel' else 'zz_zero',
                         off_upper=off_upper_ghz,ec_lower=ec_lower_ghz,target_g_mhz=target_g_mhz,
+                        maxiter=maxiter,
                         progress=str((folder/f'{key}-start-{i}-progress.json').resolve()))
                    for i,start in enumerate(starts)]
             attempts=run_tasks(_run_start,tasks,folder/f'{key}-checkpoints',workers=workers)
@@ -209,7 +227,7 @@ def run(request,selection,output,stage='coarse',mode='cancel',off_upper_ghz=10.,
             feasible=[r for r in attempts if r['feasible']]
             if not feasible and key=='zz':
                 for start in starts:
-                    row=optimize(evaluator,start,'zz_min',folder/'zz-progress.json',**settings)
+                    row=optimize(evaluator,start,'zz_min',folder/'zz-progress.json',maxiter=maxiter,**settings)
                     attempts.append(row);(folder/'zz-attempts.json').write_text(json.dumps(attempts,indent=2))
                 feasible=[r for r in attempts if r['feasible']]
             if feasible:
@@ -227,7 +245,7 @@ def run(request,selection,output,stage='coarse',mode='cancel',off_upper_ghz=10.,
                 raise ValueError('Coarse checkpoint coupling does not match the verified channel target')
             start=previous['result']['x']
             evaluator=DesignEvaluator(circuit,selected,FINE)
-            fit=optimize(evaluator,start,'cancel' if key=='cancel' else 'zz_zero',folder/f'{key}-fine-progress.json',maxiter=40,**settings)
+            fit=optimize(evaluator,start,'cancel' if key=='cancel' else 'zz_zero',folder/f'{key}-fine-progress.json',maxiter=maxiter,**settings)
             (folder/f'{key}-fine.json').write_text(json.dumps(fit,indent=2))
             print('FINE_RESULT',key,fit['feasible'],fit['result']['x'],fit['result']['metrics'],flush=True)
 
@@ -239,5 +257,7 @@ if __name__=='__main__':
     p.add_argument('--off-upper',type=float,default=10.);p.add_argument('--ec-lower',type=float,default=.15)
     p.add_argument('--target-g-mhz',type=validate_target_g_mhz,
                    help='Assert the selected common-g target in MHz; otherwise use the verified channel record')
+    p.add_argument('--maxiter',type=int,help='Override the per-start iteration limit for this pass (coarse 70, fine 40)')
     p.add_argument('--workers',type=int,default=4)
-    a=p.parse_args();run(a.request,a.selection,a.output,a.stage,a.mode,a.off_upper,a.ec_lower,a.workers,a.target_g_mhz)
+    a=p.parse_args()
+    run(a.request,a.selection,a.output,a.stage,a.mode,a.off_upper,a.ec_lower,a.workers,a.target_g_mhz,maxiter=a.maxiter)

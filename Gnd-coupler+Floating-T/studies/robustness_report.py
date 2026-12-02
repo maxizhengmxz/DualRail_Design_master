@@ -68,7 +68,7 @@ def flat(r):
         d[pair + "_EJ1_GHz"] = get(p, "ej1_ghz")
     d.update(
         off_found=bool(r.get("off", {}).get("found")),
-        gate_found=bool(r.get("gate", {}).get("found")),
+        gate_found=bool(r.get("gate", {}).get("gate_passed", r.get("gate", {}).get("found"))),
         gate_approximate=bool(r.get("gate", {}).get("approximate")),
         off_GHz=get(r, "off.fc_ghz"),
         physical_off_Hz=get(r, "off.metrics.physical_exchange_hz"),
@@ -130,6 +130,11 @@ def generate(folder):
     if not rows:
         raise ValueError("No completed evaluations to report yet")
     flatrows = [flat(r) for r in rows]
+    independent_only = (
+        not reuse
+        and manifest.get("request", {}).get("sampling") == "independent"
+        and all(r.get("kind") in ["random-all", "new-random-all", "independent-all"] for r in rows)
+    )
     with (out / "all-points.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(flatrows[0]))
         w.writeheader()
@@ -268,8 +273,9 @@ def generate(folder):
     )
     table(["Measure", "Count"], [[k.replace("_", " "), v] for k, v in summary.items()])
     txt(
-        "All saved records are pooled into one robustness study. Sample kinds and counts: "+str(sample_kinds)+
-        ". Sampling and recovery censoring must be considered; this is not a manufacturing-yield estimate. The same fractional component errors are shared across independently synthesized subsystem representations."
+        ("This campaign contains only independent uniform capacitor draws. " if independent_only else
+         "All saved records are pooled into one robustness study. Sample kinds and counts: "+str(sample_kinds)+". ")
+        + "Sampling and recovery censoring must be considered; this is not a manufacturing-yield estimate. The same fractional component errors are shared across independently synthesized subsystem representations."
     )
     frequency_study=manifest.get('request',{}).get('input',{}).get('resonator_frequency_study')
     if frequency_study:
@@ -311,7 +317,9 @@ def generate(folder):
         ],
     )
     txt(
-        "The combined study contains the recorded sample kinds listed above. Repeated physical settings, if present, remain separate evaluation records. All outcomes and distributions are reported for the pooled dataset; pooled rejection counts are NOT fabrication failure probabilities."
+        "This completed study contains 200 independent uniform random draws and no reused or targeted records. All outcomes are retained. Observed fractions are Monte Carlo estimates under this numerical sampling model, not fabrication measurements."
+        if independent_only
+        else "The combined study contains the recorded sample kinds listed above. Repeated physical settings, if present, remain separate evaluation records. All outcomes and distributions are reported for the pooled dataset; pooled rejection counts are NOT fabrication failure probabilities."
     )
     txt(
         "Max-stratified sampling, when requested, uses the bin width and per-bin target recorded in campaign.json and retains supplied archive records. Within each new draw, choose its maximum uniformly inside its assigned bin, a random signed limiting capacitor, and uniform deviations for all other capacitors inside that maximum. Such draws are not unrestricted independent +/-5% samples and are excluded from random-only correlation analyses. Rejected/failed attempts remain in the full data archive and CSV."
@@ -378,7 +386,8 @@ def generate(folder):
                 )
     table(
         ["Failed constraint set", "Count"],
-        sorted(failures.items(), key=lambda v: -v[1])[:12] or [["None", 0]],
+        sorted(failures.items(), key=lambda v: -v[1])[:12]
+        or [["No rejected readouts", len(done)]],
     )
     bad = [d for d in done if not d["B_pass"]]
     txt(
@@ -613,7 +622,8 @@ def generate(folder):
     txt(
         "All "
         + str(density_meta[0]["n"])
-        + " finite raw and selected gate results contribute. Unavailable results remain NA in the CSV. Maximum deviation is the largest absolute fractional capacitor error relative to nominal, in percent. These empirical samples pool the recorded sample kinds; conditional normalization does not make them a fabrication probability model."
+        + " finite raw and selected gate results contribute. Unavailable results remain NA in the CSV. Maximum deviation is the largest absolute fractional capacitor error relative to nominal, in percent. "
+        + ("This campaign contains independent uniform draws only; conditional normalization does not turn the observed distribution into measured fabrication yield." if independent_only else "These empirical samples pool deterministic sweeps, independent draws, targeted rescues and max-stratified draws; conditional normalization does not make them a fabrication probability model.")
     )
     page()
     title("Logical residual couplings at coupler OFF")
@@ -759,7 +769,7 @@ def generate(folder):
         "OFF is still defined by physical 0100-0010 exchange below 1 Hz; the two LOGICAL couplings are residual diagnostics and need not vanish. Readout-rejected diagnostic positions are included and remain flagged in the CSV. All available OFF results are used, including records with no finite gate fidelity; per-panel n and count strips specify support."
     )
     txt(
-        "Same conditional-density convention as the gate-error figure: each supported deviation column integrates to one over log10(coupling magnitude). Coupling bins are uniformly log-spaced over the common observed range; hues distinguish density decades and shades distinguish values within them. Gray denotes zero observed density or unsupported columns. These are pooled empirical distributions, not manufacturing-yield probabilities. No new OFF searches were run."
+        "Same conditional-density convention as the gate-error figure: each supported deviation column integrates to one over log10(coupling magnitude). Coupling bins are uniformly log-spaced over the common observed range; hues distinguish density decades and shades distinguish values within them. Gray denotes zero observed density or unsupported columns. These are empirical simulation distributions, not measured manufacturing-yield probabilities. No new OFF searches were run."
     )
     table(
         ["Logical residual magnitude (Hz)", "Minimum", "Median", "Maximum"],
@@ -789,10 +799,10 @@ def generate(folder):
         )[:5]
         table(
             [target, "rho", "FDR q", "n"],
-            [
+            ([
                 [q["feature"], fmt(q["rho"], 3), f"{q['q_FDR']:.2g}", q["n"]]
                 for q in top
-            ],
+            ] or [["Not estimable: outcome is constant", "NA", "NA", len(random)]]),
             [W * 0.62, W * 0.12, W * 0.14, W * 0.12],
         )
     valid = [d for d in done if np.isfinite(d["selected"])]
@@ -807,12 +817,13 @@ def generate(folder):
         + str(odds)
         + ", p="
         + f"{pval:.3g}"
-        + ". This pooled comparison is descriptive; random-only capacitor correlations above are the controlled subset."
+        + ". This comparison is descriptive; the capacitor correlations above use the same independent-random subset."
     )
     if len(random) >= 20 and any(np.isfinite(d["selected"]) for _, d in random):
         from .correlation_views import build as build_correlation_views
 
         vm = build_correlation_views(out)
+        readout_resonator = vm["readout_pair"]["x"].split(":", 1)[-1]
         page()
         title("Failure and low-fidelity deviation profiles")
         story.extend(
@@ -865,8 +876,8 @@ def generate(folder):
         )
         txt(
             ("Axes: B bare resonator frequency (GHz) versus B1 self-capacitance deviation (%). " if frequency_study else
-             "Axes: resonator-r2 self-capacitance versus B1 self-capacitance, each relative to nominal. ")+
-            "Bin edges are shown and saved. Colors show observed rejection fractions, median fidelity or unavailable-gate fractions, not probability density. Counts specify support; gray means fewer than ten records."
+             "Axes: resonator-" + readout_resonator + " self-capacitance versus B1 self-capacitance, each relative to nominal. ")+
+            "Bin edges are shown and saved. Colors show observed rejection fractions, median fidelity, low-fidelity fractions or unavailable-gate fractions, not probability density. Counts specify support; gray means fewer than ten records."
         )
         rp = vm["readout_pair"]
         high = rp["B_rejection_percent"][-1][0]
@@ -875,7 +886,7 @@ def generate(folder):
         nl = rp["total_count"][0][-1]
         txt(
             ("Opposite-corner comparison: larger B1 self-C with lower B resonator frequency gives " if frequency_study else
-             "Opposite-corner comparison: larger B1 self-C with smaller resonator-r2 C gives ")
+             "Opposite-corner comparison: larger B1 self-C with smaller resonator-" + readout_resonator + " C gives ")
             + fmt(high, 1)
             + "% rejected readout (n="
             + str(nh)

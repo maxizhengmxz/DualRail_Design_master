@@ -235,8 +235,15 @@ def build(output):
 
     campaign=json.loads((OUT.parent/'campaign.json').read_text())
     frequency_study=campaign.get('request',{}).get('input',{}).get('resonator_frequency_study')
+    resonator_features = [key for key in features if key.startswith("resonator:")]
+    b_resonator = next(
+        (key for key in resonator_features if key.lower().endswith(("rb", "r2"))),
+        resonator_features[-1] if resonator_features else None,
+    )
+    if not frequency_study and b_resonator is None:
+        raise ValueError("No varied resonator capacitance is available for the readout map")
     readout = pairmap(
-        "resonator:r2" if not frequency_study else 'B_resonator_frequency_GHz',
+        b_resonator if not frequency_study else 'B_resonator_frequency_GHz',
         "self:B1",
         "random-readout-capacitor-map",
         "B-readout association: resonator capacitance versus B1 self-capacitance" if not frequency_study else 'B resonator frequency versus B1 self-capacitance',

@@ -22,7 +22,7 @@ Run one shape per process, BLAS=1, with explicit input/output paths:
 
 Calibrate B endpoint and hold at phase pi, optimizing raw fidelity as in the
 original pulse study. Report raw/postselected scores and survival at that SAME
-point; this does not change the robustness branch's postselected objective.
+point; this does not change the robustness branch's raw-fidelity objective.
 Include rise+hold+fall and explicit pre/post-ringing propagation. Show programmed
 duration separately from numerical tail windows; an ideal brick wall has no exact
 finite settling time. Report basis/time-step/tail checks without substituting
@@ -152,8 +152,8 @@ the best available diagnostic. Do not label a rescued result a baseline pass.
 
 Mean |chi|>=1 MHz, EJ/h<25 GHz, dispersivity, overlap and sign checks remain
 hard. The current robustness gate duration interval is 70–130 ns; maximize
-postselected fidelity with phase pi and tracking validity, with no fidelity or
-survival threshold. These study policies do not replace supplied design inputs.
+raw CZ fidelity with phase pi and tracking validity. Gate acceptance requires
+raw fidelity >98% and postselected fidelity >99.9%. Survival is reported.
 
 CLI defaults: independent sampling, +/-5% capacitor errors, 200 samples, two
 workers, 48-hour budget, seed 20261103. Maximum-deviation bin sampling must be
@@ -178,6 +178,28 @@ New designs must retain their own audit status; this historical limitation is
 not a reason to launch an unrequested calculation.
 
 ## Robustness
+
+For direct seven-mode capacitor robustness, run
+`studies/seven_direct_robustness.py` from the same working directory used to
+create the selection. Provide `--selection` (JSON with a list of saved sample
+paths under `samples`), the nominal pre-idle `--cell`, original nominal
+`--readout-A` and `--readout-B` case records, saved seven-mode
+`--nominal-gate`, and a fresh `--output`. Two workers are the default.
+Replay only the capacitor errors and keep the nominal resonator C/L values.
+Recompute loaded EC and couplings without compensation, then use the nominal
+idle controls and readout criteria to tune individual rail EJs and re-null OFF
+under the nominal cell's ceiling. Keep the nominal ON bias and hold time and
+bracket the phase root within 10 MHz of nominal Rail B. If no acceptable
+gate is found, scan ±50 MHz in 2.5 MHz steps and refine valid phase brackets.
+If that tier yields no accepted gate, extend the scan to ±100 MHz at the
+same spacing and save its probes and roots separately.
+Keep the calibrated Rail-A controls fixed and select the accepted root with
+the highest raw CZ fidelity. Gate acceptance requires raw fidelity >98%
+and postselected fidelity >99.9%. Save the wider scan and candidate roots.
+Save search failures
+and both readout and gate results. Basis convergence is a separate diagnostic
+for this study. Subsystem recovery records are provenance and do not seed the
+seven-mode calculation.
 
 ```powershell
 .venv/Scripts/python.exe Gnd-coupler+Floating-T/study.py robustness --input Gnd-coupler+Floating-T/output/nominal-design/fabrication-input.json --output Gnd-coupler+Floating-T/output/new-robustness --sampling independent --samples 200 --deviation-percent 5 --workers 2 --hours 12
@@ -227,9 +249,9 @@ OFF searches below10 GHz, then below11 GHz in the same basis, then larger bases.
 Physical |g0100,0010|<1 Hz is acceptance; logical exchanges and ZZ are residuals.
 Report 10 GHz reference residuals when the accepted OFF is above10 GHz.
 
-Gate recovery maximizes postselected fidelity with phase pi, the S1-selected
-channel and validity screens retained; 70-130 ns. No raw, return, survival or
-fidelity-magnitude cutoff defines failure. Extra bounded starts and closest-phase
+Gate recovery maximizes raw CZ fidelity with phase pi, the S1-selected
+channel and validity screens retained; 70-130 ns. Gate acceptance requires raw
+fidelity >98% and postselected fidelity >99.9%. Extra bounded starts and closest-phase
 finite diagnostics are retained even when acceptance fails. No result is silently
 skipped. Loaded EC, basis checks and flags are saved per point.
 

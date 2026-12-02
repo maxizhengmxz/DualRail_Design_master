@@ -146,7 +146,7 @@ Do not change numerical source during an active source-hashed campaign.
 Fabrication OFF rescue now broadens below 11 GHz before basis escalation and
 passes on physical |g0100,0010|<1 Hz at the reported basis. This magnitude pass
 is separate from cross-basis convergence. Fabrication gate recovery maximizes
-postselected fidelity, with no raw/survival/return-quality cutoff. Preserve phase
+raw CZ fidelity, with no raw/survival/return-quality cutoff. Preserve phase
 pi, physical bounds and the selected-channel/tracking validity checks. See FABRICATION.md.
 
 Fabrication continuation (2026-10-30): if readout rescue fails, continue from the
@@ -169,6 +169,8 @@ status. Keep programmed duration separate from filter-tail simulation padding.
 
 Robustness and decoherence are OPT-IN post-design workflows. Never launch them
 from nominal design or by importing a module. Use study.py and OPTIONAL_STUDIES.md.
+For explicitly requested seven-mode robustness, use the direct nominal-seeded
+procedure in OPTIONAL_STUDIES.md and studies/seven_direct_robustness.py.
 The source lives in studies/; report style is STUDY_REPORT_TEMPLATES.md with exact
 latest references in templates/report-references/. No production code may import
 from a generated output directory. Preserve nominal inputs and validation flags;

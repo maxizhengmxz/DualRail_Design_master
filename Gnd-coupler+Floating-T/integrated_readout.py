@@ -31,20 +31,23 @@ def construct(request,readouts,frequencies=None,refit_intra=True):
     if frequencies is not None:freq.update(frequencies)
     intra_a=next(e for e in links if {e['from'],e['to']}=={'A12','A21'})
     intra_b=next(e for e in links if {e['from'],e['to']}=={'B12','B21'})
+    split_targets=np.asarray(request['idle_isolated_splittings_mhz'],float)
+    if split_targets.shape!=(2,) or not np.isfinite(split_targets).all() or np.any(split_targets<=0):
+        raise ValueError('Supply two positive finite idle_isolated_splittings_mhz values')
     precursor_pair_caps={'A':float(intra_a['capacitance_ff']),'B':float(intra_b['capacitance_ff'])}
     if refit_intra:
-        splitting_targets=request.get('idle_isolated_splittings_mhz',[150.,90.])
         nominal_ec=np.array(list(targets.values()));ejfixed=np.array([ej_for_frequency(freq[n],charging,35) for n,charging in zip(FULL,nominal_ec)])
         def residual(caps):
             intra_a['capacitance_ff']=float(caps[0]);intra_b['capacitance_ff']=float(caps[1]);sh,cc=fit_mixed_shunts(pads,grounds,links,targets,resonator_caps_ff=rcaps);jj=8*SCALE*cc['K'][:5,:5];np.fill_diagonal(jj,0.)
             mm=Model(FULL,nominal_ec,ejfixed,jj,Basis(ncut=35,transmon_levels=6),{})
-            return [(pair_spectrum(mm,(0,1),6,35)['splitting_mhz']-splitting_targets[0])/splitting_targets[0],(pair_spectrum(mm,(3,4),6,35)['splitting_mhz']-splitting_targets[1])/splitting_targets[1]]
+            achieved=np.array([pair_spectrum(mm,(0,1),6,35)['splitting_mhz'],pair_spectrum(mm,(3,4),6,35)['splitting_mhz']])
+            return (achieved-split_targets)/split_targets
         fit=least_squares(residual,[intra_a['capacitance_ff'],intra_b['capacitance_ff']],bounds=([.005,.005],[40,40]),xtol=1e-11,ftol=1e-11,gtol=1e-11)
         if max(abs(np.asarray(residual(fit.x))))>1e-7:raise ValueError('Integrated isolated-pair target fit failed')
     shunts,c=fit_mixed_shunts(pads,grounds,links,targets,resonator_caps_ff=rcaps)
     ec=c['loaded_ec_ghz'];j=8*SCALE*c['K'][:5,:5];np.fill_diagonal(j,0.);ej=np.array([ej_for_frequency(freq[n],charging,35) for n,charging in zip(FULL,ec)]);model=Model(FULL,ec,ej,j,Basis(ncut=35,transmon_levels=6),{})
     budget=mixed_budget(pads,grounds,shunts,links,request['seed_grounded_three_body']['physical']['physical_links'][:2],resonator_caps_ff=rcaps)
-    physical={'pad_pairs':pads,'ground_capacitances_ff':grounds,'pad_mutual_capacitances_ff':shunts,'physical_links':links,'resonator_self_capacitances_ff':rcaps,'resonator_inductances_nh':lr,'loaded_ec_ghz':dict(zip(FULL,ec.tolist())),'bare_frequencies_ghz':freq,'K_per_ff':c['K'].tolist(),'budget':budget,'isolated_pair_splitting_targets_mhz':request.get('idle_isolated_splittings_mhz',[150.,90.]),'compensation_policy':'One-time self-shunt and intra-pair compensation preserves loaded EC and supplied isolated-pair splitting targets. The readout links and all three coupler capacitors remain fixed. Freeze all resulting components for frequency sweeps.'}
+    physical={'pad_pairs':pads,'ground_capacitances_ff':grounds,'pad_mutual_capacitances_ff':shunts,'physical_links':links,'resonator_self_capacitances_ff':rcaps,'resonator_inductances_nh':lr,'loaded_ec_ghz':dict(zip(FULL,ec.tolist())),'bare_frequencies_ghz':freq,'K_per_ff':c['K'].tolist(),'budget':budget,'isolated_pair_splitting_targets_mhz':split_targets.tolist(),'compensation_policy':f'One-time self-shunt and intra-pair compensation preserves loaded EC and supplied isolated A={split_targets[0]:.12g}/B={split_targets[1]:.12g} MHz targets. The readout links and all three coupler capacitors remain fixed. Freeze all resulting components for frequency sweeps.'}
     resonators={}
     physical['pair_capacitance_provenance']={
         'standalone_precursor_ff':precursor_pair_caps,

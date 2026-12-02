@@ -20,6 +20,7 @@ from floating_coupler.pad_electrostatics import fit_pad_mutual_capacitances
 from floating_coupler.pairs import pair_spectrum
 from floating_coupler.readout_range import (
     case_for_pair,
+    logical_splitting_policy,
     optimize_pad_range,
     required_range,
     with_readout_defaults,
@@ -134,6 +135,7 @@ def evaluate(case, x, basis=FAST, device=None, model=None):
 def design(case, output):
     required_range(case)  # Fail before any feasibility calculation if unspecified.
     case = with_readout_defaults(case)
+    splitting_policy = logical_splitting_policy(case)
     policy(case)
     guide = case["bare_frequency_guide_ghz"]
     fR = case["readout_target_ghz"]
@@ -174,7 +176,13 @@ def design(case, output):
 
     starts = []
     cguess = 13 if target == 150 else 6.5
-    for detune in [-0.005, 0.005, -0.015, 0.015]:
+    detunings = case.get(
+        "readout_start_detunings_ghz", [-0.005, 0.005, -0.015, 0.015]
+    )
+    collect_all_starts = bool(case.get("readout_collect_all_starts", False))
+    if not detunings or not all(np.isfinite(detunings)):
+        raise ValueError("readout_start_detunings_ghz must contain finite values")
+    for detune in detunings:
         x0 = [
             guide + detune / 2,
             guide - detune / 2,
@@ -217,7 +225,7 @@ def design(case, output):
         }
         starts.append(row)
         print(case["name"], "FIT", json.dumps(row), flush=True)
-        if max(abs(residual(fit.x))) < 1e-4:
+        if max(abs(residual(fit.x))) < 1e-4 and not collect_all_starts:
             break
     best = min(starts, key=lambda r: r["cost"])
     x = best["x"]
@@ -240,6 +248,15 @@ def design(case, output):
             (p["logical_mean_readout_ghz"] - fR),
             (p["operating_frequency_ghz"] - guide),
         ]
+
+    def range_equalities(x):
+        result = equalities(x)
+        if splitting_policy["policy"] == "isolated_pair_exact":
+            return result
+        # Keep the isolated target in seed polishing only. Final certification
+        # replaces it with the dressed target at the supplied cavity reference.
+        result = result[1:]
+        return result
 
     def inequalities(x):
         p, _ = ev(x, MEDIUM)
@@ -292,13 +309,21 @@ def design(case, output):
         point["logical_mean_readout_ghz"] = pairpoint["logical_mean_readout_ghz"]
         return dict(point=point, physical=physical)
 
+    range_starts = [row["x"] for row in sorted(starts, key=lambda row: row["cost"])]
+    for start in case.get("readout_range_hardware_starts", []):
+        if len(start) != 7 or not np.isfinite(start).all():
+            raise ValueError(
+                "Each readout_range_hardware_starts entry must contain seven "
+                "finite [f1,f2,Cpair,Cread,fLC,eta1,eta2] coordinates"
+            )
+        range_starts.append(list(map(float, start)))
     optimization = optimize_pad_range(
         case,
         fit.x,
-        [row["x"] for row in sorted(starts, key=lambda row: row["cost"])],
+        range_starts,
         bounds,
         lambda x: ev(x, MEDIUM)[0],
-        equalities,
+        range_equalities,
         inequalities,
         audited,
         build_device,
@@ -346,6 +371,7 @@ def design(case, output):
         "nominal": audit,
         "workflow_failures": workflow_failures,
         "isolated_split_error_mhz": audit["isolated_pair_splitting_mhz"] - target,
+        "logical_splitting_policy": splitting_policy,
         "nominal_readout_error_ghz": audit["logical_mean_readout_ghz"] - fR,
         "attempts": starts,
         "residual": residual(x, MEDIUM).tolist(),

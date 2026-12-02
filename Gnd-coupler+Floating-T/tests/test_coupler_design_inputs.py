@@ -12,6 +12,8 @@ import numpy as np
 import calibrate_idle
 import search_correct_channel_caps as cap_search
 from core.cz_channel_policy import ChannelSelection, off_target_definition
+from floating_coupler.calibrate_on import PhaseCalibration
+from floating_coupler.off_search import exchange_roots
 
 
 class CouplerDesignInputTests(unittest.TestCase):
@@ -29,7 +31,9 @@ class CouplerDesignInputTests(unittest.TestCase):
     def test_selected_coupling_reaches_coarse_workers_and_fine_pass(self):
         selection = ChannelSelection("10", "B20", "B", 5.09, .006, 12.5, 12.5,
                                      .12, "test-basis", "test-comparison").to_dict()
-        request = {"seed_grounded_three_body": {"parameters": [10., 12., .9, .3, 9.8, 7.1]}}
+        extra_start = [11., 12., .9, .3, 7.1, 9.8, 5.09]
+        request = {"seed_grounded_three_body": {"parameters": [10., 12., .9, .3, 9.8, 7.1]},
+                   "additional_refinement_starts": [extra_start]}
         expected_start = [10., 12., .9, .3, 7.1, 9.8, 5.09]
 
         def optimize(evaluator, start, mode, output, **settings):
@@ -50,9 +54,15 @@ class CouplerDesignInputTests(unittest.TestCase):
                 patch.object(cap_search, "optimize", side_effect=optimize) as passed,
             ):
                 cap_search.run(input_path, selection_path, out, workers=1)
+                self.assertEqual(passed.call_args.args[1], extra_start)
+                self.assertEqual(passed.call_args.kwargs["maxiter"], 70)
                 cap_search.run(input_path, selection_path, out, stage="fine", target_g_mhz=12.5)
                 self.assertEqual(passed.call_args_list[0].args[1], expected_start)
                 self.assertEqual(passed.call_args.args[1], expected_start)
+                self.assertEqual(passed.call_args.kwargs["maxiter"], 40)
+                cap_search.run(input_path, selection_path, out, stage="fine", maxiter=23)
+                self.assertEqual(passed.call_args.kwargs["maxiter"], 23)
+                self.assertEqual(json.loads((out/"fine-inputs.json").read_text())["optimizer_maxiter"], 23)
                 self.assertEqual(json.loads((out/"inputs.json").read_text())["target_g_mhz"], 12.5)
                 coarse = out/"cancel-coarse.json"
                 stale = json.loads(coarse.read_text()) | {"target_g_mhz": 5.}
@@ -65,6 +75,29 @@ class CouplerDesignInputTests(unittest.TestCase):
                 input_path.write_text(json.dumps(request))
                 with self.assertRaisesRegex(ValueError, "12.5 MHz"):
                     cap_search.prepare(input_path, selection_path)
+                request["additional_refinement_starts"] = [[1., 2.]]
+                with self.assertRaisesRegex(ValueError, "seven finite coordinates"):
+                    cap_search.capacitor_starts(request, selection)
+
+    def test_failed_time_sample_does_not_erase_valid_gate(self):
+        calibration = PhaseCalibration.__new__(PhaseCalibration)
+
+        def phase_root(time_ns):
+            if 44.5 < time_ns < 45.5:
+                raise ValueError("no phase-pi root in this interval")
+            return dict(time_ns=time_ns, raw_cz_fidelity=.99 if time_ns >= 46. else .97)
+
+        calibration.phase_root = phase_root
+        result = calibration.optimize_time((44., 46.), points=3)
+        self.assertEqual(result["failed_duration_samples_ns"], [45.])
+        self.assertEqual(result["best"]["time_ns"], 46.)
+
+    def test_off_search_finds_tangent_near_edge_of_monotonic_samples(self):
+        def residual(frequency):
+            x = frequency - 6.
+            return (x-.2)**2 * np.exp(-3*x)
+
+        np.testing.assert_allclose(exchange_roots(residual, [6., 7., 8.]), [6.2], atol=1e-6)
 
     def test_tight_common_window_allows_differential_bias_at_shared_off(self):
         bare = dict(A1=4.8, A2=4.80002, C=9.5, B1=5., B2=5.)

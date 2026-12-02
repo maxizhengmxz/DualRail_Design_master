@@ -225,14 +225,33 @@ class PhaseCalibration:
 
     def optimize_time(self, time_bounds, points=21):
         """Maximize raw fidelity along the phase-pi constraint, locally in time."""
-        grid = [self.phase_root(float(t)) for t in np.linspace(*time_bounds, points)]
-        best_index = int(np.argmax([row["raw_cz_fidelity"] for row in grid]))
-        left = grid[max(0, best_index - 1)]["time_ns"]
-        right = grid[min(points - 1, best_index + 1)]["time_ns"]
-        refinement = refine_gate_scalar(self.phase_root,(left,right),
-                                        grid[best_index]['time_ns'],xatol=.02)
+        samples, failed_times = [], []
+        for time in np.linspace(*time_bounds,points):
+            try:
+                samples.append(self.phase_root(float(time)))
+            except ValueError:
+                failed_times.append(float(time))
+                samples.append(None)
+        valid = [i for i, row in enumerate(samples) if row is not None]
+        if not valid:
+            raise ValueError('No reliable phase-pi root anywhere in the duration window')
+        best_index = max(valid, key=lambda i: samples[i]["raw_cz_fidelity"])
+        best = samples[best_index]
+        # Restrict the scalar refinement to adjacent feasible samples. A
+        # skipped grid point provides evidence of a gap in this search.
+        adjacent = [row["time_ns"] for row in samples[max(0, best_index-1):best_index+2] if row is not None]
+        refinement = dict(best=best, optimizer_success=False,
+                          stop_reason='no adjacent feasible duration for refinement')
+        if min(adjacent) < max(adjacent):
+            try:
+                refinement = refine_gate_scalar(self.phase_root, (min(adjacent), max(adjacent)),
+                                                best["time_ns"], xatol=.02)
+            except ValueError as error:
+                refinement['stop_reason'] = f'local phase refinement failed: {error}'
         endpoint = refinement['best']
-        return {"grid": grid, "best": max(grid + [endpoint], key=lambda row: row["raw_cz_fidelity"]),
+        grid = [samples[i] for i in valid]
+        return {"grid": grid, "best": max((best, endpoint), key=lambda row: row["raw_cz_fidelity"]),
+                "failed_duration_samples_ns":failed_times,
                 "optimizer_success": refinement['optimizer_success'],
                 "refinement":refinement}
 
