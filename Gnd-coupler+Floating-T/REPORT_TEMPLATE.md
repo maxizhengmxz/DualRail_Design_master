@@ -84,8 +84,9 @@ below follows this hardware cover; do not discard the confirmed-input section.
    no optimization record must not be described as optimized by this policy.
    Coupler/resonator transition couplings, detunings and dispersive ratios at
    the final ON point.
-   Include the standard standalone A1-r1-A2 and B1-r2-B2 2D contrast maps over
-   supplied tuning ranges: bare-f01 axes, nominal stars, absolute 01-10/01-00/
+   Include the standalone A1-r1-A2 and B1-r2-B2 2D contrast maps from workflow
+   stage 6. Record the per-transmon bare-f01 tuning ranges (nominal ±500 MHz
+   by default), nominal stars, and absolute 01-10/01-00/
    10-00 cavity contrasts with 0.5/1/2 MHz contours, shared orange >0.5 MHz and
    pink >1 MHz shading, blue <10 kHz logical band and flagged overlap <95%.
    Define 00 as pair ground and 10/01 as lower/upper hybridized branches; give

@@ -16,6 +16,7 @@ from time import perf_counter
 HERE = Path(__file__).resolve().parent
 COUPLER = HERE.parent / "Gnd-coupler+Floating-T"
 sys.path[:0] = [str(HERE.parent), str(COUPLER)]
+DEFAULT_NOMINAL_HALF_WIDTH_GHZ = 0.5
 
 
 def shifts(point, fr_ghz):
@@ -27,7 +28,32 @@ def shifts(point, fr_ghz):
     ]
 
 
-def calculate(args):
+def readout_fit(path, rail, *, combined=False):
+    """Resolve a combined design input or a standalone stage-5 fit."""
+    source = json.loads(path.read_text(encoding="utf-8-sig"))
+    if combined or "readouts" in source:
+        try:
+            return source["readouts"][rail]
+        except KeyError as error:
+            raise ValueError(f"{path} must contain a standalone readouts.{rail} fit") from error
+    return source
+
+
+def paired_inputs(args):
+    """Validate rail identity before spawning either stage-6 calculation."""
+    roles = {"A": args.readout_a or args.input, "B": args.readout_b or args.input}
+    fits = {}
+    for rail, path in roles.items():
+        fit = readout_fit(path, rail, combined=args.input is not None)
+        if fit.get("case", {}).get("nodes") != [f"{rail}1", f"{rail}2"]:
+            raise ValueError(f"{path} does not contain the ordered {rail}1, {rail}2 standalone fit")
+        if not {"nominal", "physical"} <= fit.keys():
+            raise ValueError(f"{path} is missing the nominal or physical standalone readout record")
+        fits[rail] = fit
+    return fits
+
+
+def calculate(args, *, readout=None):
     from core.runtime import configure_single_threaded_blas
 
     configure_single_threaded_blas()
@@ -38,19 +64,30 @@ def calculate(args):
     from readout_workflow.model import ReadoutModel
 
     started = perf_counter()
-    base = json.loads(args.input.read_text(encoding="utf-8-sig"))
-    ro = base["readouts"][args.pair]
+    ro = readout if readout is not None else readout_fit(args.input, args.pair)
     device = readout_device(ro, {})
     basis = Basis(ncut=25, transmon_levels=6, resonator_levels=3, eigenlevels=30)
     model = ReadoutModel(device, basis)
-    frequency_bounds = tuple(args.frequency_bounds_ghz)
+    nominal = ro["nominal"]
+    idle = [nominal["ej1_ghz"], nominal["ej2_ghz"]]
+    idle_point = model.evaluate(*idle)
+    nominal_frequencies = [float(nominal.get(key, idle_point[key])) for key in ("bare_f1_ghz", "bare_f2_ghz")]
+    half_width = getattr(args, "nominal_half_width_ghz", None)
+    if half_width is None:
+        frequency_bounds = tuple(args.frequency_bounds_ghz)
+        bounds_by_transmon = [frequency_bounds, frequency_bounds]
+    else:
+        bounds_by_transmon = [(f - half_width, f + half_width) for f in nominal_frequencies]
+        if not all(0 < lo < hi < float("inf") for lo, hi in bounds_by_transmon):
+            raise ValueError("The nominal half-width must give positive, increasing bounds on both transmons")
+        frequency_bounds = bounds_by_transmon
     axes = [
         np.linspace(
-            ej_for_frequency(frequency_bounds[0], ec, 40),
-            ej_for_frequency(frequency_bounds[1], ec, 40),
+            ej_for_frequency(lo, ec, 40),
+            ej_for_frequency(hi, ec, 40),
             args.points,
         )
-        for ec in model.ec_ghz[:2]
+        for ec, (lo, hi) in zip(model.ec_ghz[:2], bounds_by_transmon, strict=True)
     ]
     maps = np.empty((3, args.points, args.points))
     overlap = np.empty((args.points, args.points))
@@ -73,9 +110,6 @@ def calculate(args):
                 ),
                 flush=True,
             )
-    nominal = ro["nominal"]
-    idle = [nominal["ej1_ghz"], nominal["ej2_ghz"]]
-    idle_point = model.evaluate(*idle)
     high_basis = Basis(ncut=35, transmon_levels=8, resonator_levels=3, eigenlevels=40)
     high = ReadoutModel(device, high_basis)
     audit = []
@@ -120,6 +154,8 @@ def calculate(args):
         audit_basis=asdict(high_basis),
         points=args.points,
         frequency_bounds_ghz=frequency_bounds,
+        frequency_bounds_by_transmon_ghz=bounds_by_transmon,
+        nominal_bare_frequencies_ghz=nominal_frequencies,
         ej_bounds_ghz=[[float(a[0]), float(a[-1])] for a in axes],
         bare_loaded_resonator_ghz=model.fr_ghz,
         nominal_idle_ej_ghz=idle,
@@ -143,6 +179,25 @@ def calculate(args):
     )
     (args.output / f"{args.pair}-summary.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result), flush=True)
+
+
+def calculate_both(args):
+    """Complete the coupler workflow's standalone-map stage from saved fits."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    if any((args.output / f"{rail}-maps.npz").exists() for rail in "AB"):
+        raise ValueError("Use a fresh output folder for the two-rail map stage")
+    inputs = paired_inputs(args)
+    with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as executor:
+        jobs = [executor.submit(calculate, argparse.Namespace(**(vars(args) | {"pair": rail})), readout=fit)
+                for rail, fit in inputs.items()]
+        for job in jobs:
+            job.result()
+    # The contour pass refines the narrow matching band used in the final
+    # six-panel figure. Plotting from only the grids would omit that evidence.
+    contrast_contours(args.output)
+    three_state_contours(args.output, frequency_axes=True, dual_threshold=True)
 
 
 def plot(folder, relative00=False):
@@ -815,15 +870,23 @@ def three_state_contours(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path)
+    parser.add_argument("--readout-a", type=Path, help="Saved standalone A fit for --pair both")
+    parser.add_argument("--readout-b", type=Path, help="Saved standalone B fit for --pair both")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--pair", choices=["A", "B"])
+    parser.add_argument("--pair", choices=["A", "B", "both"])
     parser.add_argument("--points", type=int, default=61)
-    parser.add_argument(
+    bounds = parser.add_mutually_exclusive_group()
+    bounds.add_argument(
         "--frequency-bounds-ghz",
         nargs=2,
         type=float,
         metavar=("LOW", "HIGH"),
-        help="Required for a new calculation: supplied bare-f01 tuning bounds for this pair",
+        help="Override the bare-f01 tuning bounds using a shared interval",
+    )
+    bounds.add_argument(
+        "--nominal-half-width-ghz",
+        type=float,
+        help="Sweep about each saved nominal bare f01 (default for --pair both: 0.5 GHz)",
     )
     parser.add_argument("--plot", action="store_true")
     parser.add_argument(
@@ -879,11 +942,26 @@ if __name__ == "__main__":
     elif args.plot:
         plot(args.output, args.relative00)
     else:
-        if not args.input or not args.pair or args.points < 3:
-            parser.error("Require --input, --pair and at least three grid points")
-        if (
-            args.frequency_bounds_ghz is None
-            or not 0 < args.frequency_bounds_ghz[0] < args.frequency_bounds_ghz[1]
+        if not args.pair or args.points < 3:
+            parser.error("Require --pair and at least three grid points")
+        if args.pair == "both":
+            if args.input:
+                if args.readout_a or args.readout_b:
+                    parser.error("Supply either a combined --input or both --readout-a and --readout-b")
+            elif not (args.readout_a and args.readout_b):
+                parser.error("Supply a combined --input or both --readout-a and --readout-b")
+            if args.nominal_half_width_ghz is None and args.frequency_bounds_ghz is None:
+                args.nominal_half_width_ghz = DEFAULT_NOMINAL_HALF_WIDTH_GHZ
+        elif not args.input or args.readout_a or args.readout_b:
+            parser.error("A single-rail calculation requires --input")
+        if args.nominal_half_width_ghz is not None:
+            if not 0 < args.nominal_half_width_ghz < float("inf"):
+                parser.error("Require positive finite --nominal-half-width-ghz")
+        elif args.frequency_bounds_ghz is None or not (
+            0 < args.frequency_bounds_ghz[0] < args.frequency_bounds_ghz[1] < float("inf")
         ):
-            parser.error("Require positive increasing --frequency-bounds-ghz LOW HIGH")
-        calculate(args)
+            parser.error("Supply --nominal-half-width-ghz or positive increasing --frequency-bounds-ghz LOW HIGH")
+        if args.pair == "both":
+            calculate_both(args)
+        else:
+            calculate(args)

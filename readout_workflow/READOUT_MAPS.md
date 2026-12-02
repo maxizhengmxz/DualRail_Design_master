@@ -4,12 +4,11 @@ These explicitly requested diagnostics do not optimize capacitors or retune OFF
 at each pixel. All frequencies and charge couplings are cyclic; plots use MHz
 for cavity differences and GHz for bare single-transmon frequency axes.
 
-These maps are an OPTIONAL readout diagnostic, enabled only on explicit request.
-They do not run with the default readout search. The coupler-design workflow
-delegates its standard post-design contrast-map report to these readout-owned
-entry points, after independent links are fitted. The seven-mode 2D
-extension below is opt-in; it is not required for a normal design report.
-Retain the usual integrated idle and common-frequency constraint sweeps.
+The standalone maps are the default final characterization in
+[coupler design stage 6](../Gnd-coupler+Floating-T/WORKFLOW.md#6-standalone-logical-readout-maps).
+The standalone readout optimizer itself ends with the link fit. The separate
+seven-mode 2D map below runs on explicit request. Coupler-design stage 5 still
+includes the integrated idle and common-frequency constraint sweeps.
 
 `readout_shift_map.py` uses separate pair/resonator triples and saved nominal
 readout hardware. Its initial grids are 61x61, with local6/photon3 and selected
@@ -19,17 +18,32 @@ pink means every gap exceeds 1 MHz. Gray denotes minimum reference assignment
 overlap below 0.95. Full data are retained, including gray regions. These gap
 thresholds are requested spectral-contrast diagnostics, not measurement fidelity.
 
-Use explicit new-case bounds (no inherited A/B frequency defaults):
+For coupler stage 6, pass the two standalone fit JSONs (or a combined
+`--input` with a `readouts` object keyed by A and B). The runner checks
+the saved transmon order for each rail before starting either grid. It runs
+the grids in separate single-BLAS-thread processes and then renders the
+six-panel figure. Each axis defaults to the corresponding transmon's
+saved nominal bare f01 ±0.5 GHz.
+
+```powershell
+python -m readout_workflow.readout_shift_map --pair both --readout-a readout-A.json --readout-b readout-B.json --output <new-maps-folder>
+```
+
+To apply different supplied ranges to A and B, run the single-rail commands
+in the same output folder and then calculate the contours and render:
 
 ```powershell
 python -m readout_workflow.readout_shift_map --input <nominal-input.json> --output <maps-folder> --pair A --points 61 --frequency-bounds-ghz 4 5
 python -m readout_workflow.readout_shift_map --input <nominal-input.json> --output <maps-folder> --pair B --points 61 --frequency-bounds-ghz 4.4 5.8
+python -m readout_workflow.readout_shift_map --output <maps-folder> --contrast-contours
 python -m readout_workflow.readout_shift_map --output <maps-folder> --three-state-contours --frequency-axes --dual-threshold
 ```
 
-The ranges above reproduce the retained case only; use each new case's supplied
-tuning ranges. Keep source data and basis audits. A/B calculations can run as two
-processes with one BLAS thread each. Replotting uses saved results only.
+Those absolute ranges are retained-case examples. Use the new case's supplied
+ranges. Keep the numerical grids, refined matching bands and basis audits.
+The final plot command reads those saved records.
+Use `--nominal-half-width-ghz 0.5` in place of the shared frequency bounds to
+scan each transmon over its own saved nominal bare f01 ±0.5 GHz.
 
 `python -m readout_workflow.readout_maps_report --report <design.pdf> --maps <maps-folder> --output
 <updated-design.pdf> --date YYYY-MM-DD` inserts a methods/nominal

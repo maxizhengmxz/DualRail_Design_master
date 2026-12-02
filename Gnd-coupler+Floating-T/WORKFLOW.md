@@ -326,28 +326,13 @@ silently accept the original seed. Audit selected candidates, including chi
 sign stability, and test the strict H floor at the audited basis. The 96% goal
 is standalone design margin; the seven-mode physical H acceptance threshold
 remains 95%, and the integrated result must still be checked separately.
-No default readout-map, robustness-rescue or global readout threshold changes.
+These readout acceptance rules apply during integration. The logical contrast
+maps are characterized separately in [stage 6](#6-standalone-logical-readout-maps).
 
 Integrate both resonators
 and C, compensating self-capacitances to retain loaded rail ECs.
 
-**Standard standalone readout contrast maps (2026-11-03):** after fitting each
-independent readout triple, freeze its capacitors and resonator components and
-scan the two rail EJs independently over the supplied transmon tuning ranges.
-From the repository root call `python -m readout_workflow.readout_shift_map`;
-record a 61x61 EJ grid and display the corresponding
-full-cosine bare f01 axes, with nominal idle stars. Plot the three absolute
-cavity-frequency contrasts 01-10, 01-00 and 10-00 with 0.5/1/2 MHz contours,
-orange shading when ALL three exceed 0.5 MHz and pink when ALL exceed 1 MHz.
-Show the <10 kHz logical matching band and flag reference overlap below95%.
-Here 00 is pair ground, 10/01 are lower/upper one-excitation branches, not
-physical product occupations. Keep all values; these contrast thresholds are
-diagnostics, not new readout acceptance constraints or measurement fidelities.
-Include the maps, fixed hardware, ranges, conventions and basis checks in the
-coupler-design PDF. This is a pair+resonator THREE-mode characterization, distinct
-from A2-C-B1 design. Seven-mode versions of these 2D maps are optional and must
-not run automatically. Existing integrated idle checks and +/-100 MHz constraint
-sweeps below remain part of validation. See ../readout_workflow/READOUT_MAPS.md for commands.
+Keep both standalone fit records for the final logical readout maps.
 
 **First retune seven-mode OFF**, varying only coupler EJ. Apply the SAME temporary
 physical `0100 <-> 0010` target as five modes, with C ground and both resonators
@@ -391,6 +376,36 @@ not overlap these two memory-heavy jobs with another seven-mode gate optimizer.
 
 Finally recalibrate ON with coupler EJ, moved-pair frequency and duration,
 conditional phase pi; report raw/postselected fidelity, survival and convergence.
+
+## 6. Standalone logical readout maps
+
+Run this default final characterization stage after seven-mode validation.
+Use the saved standalone A1–r1–A2 and B1–r2–B2 fit records from stage 5. Freeze
+each triple's capacitances and resonator inductance. Sweep its two EJs
+independently on a 61 × 61 grid. By default each bare f01 axis spans ±500 MHz
+about that transmon's own saved nominal bare f01. Use case-specific tuning
+limits when supplied.
+
+From the repository root run the two-rail command:
+
+```powershell
+python -m readout_workflow.readout_shift_map --pair both --readout-a readout-A.json --readout-b readout-B.json --output "Gnd-coupler+Floating-T/output/logical-readout-maps"
+```
+
+This command computes both standalone grids and renders the grouped
+six-panel contrast figure. Use full-cosine bare f01 axes and mark each
+nominal idle point. Plot absolute 01–10, 01–00 and 10–00 cavity contrasts
+with 0.5, 1 and 2 MHz contours. Shade where all three exceed 0.5 MHz and
+1 MHz, show the below-10 kHz logical matching band, and flag reference
+overlap below 95%. The labels 00, 10 and 01 denote the pair ground and
+the lower and upper isolated-pair one-excitation branches. These contrasts
+characterize state-dependent cavity frequencies.
+
+Save both numerical maps and the basis checks. Include the figure, fixed
+hardware, axis ranges and nominal contrasts in the design PDF. The map
+stage has no additional design acceptance thresholds. The integrated
+idle and common-frequency checks are part of stage 5. The seven-mode 2D
+map remains opt-in. See the [map commands and report guide](../readout_workflow/READOUT_MAPS.md).
 
 ## Execution and records
 

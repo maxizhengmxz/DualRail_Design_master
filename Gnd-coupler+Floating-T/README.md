@@ -1,9 +1,10 @@
 ﻿# Grounded coupler with floating rail transmons
 
-The default workflow remains [WORKFLOW.md](WORKFLOW.md): confirm inputs; solve
-A2-C-B1; refine all five transmons and calibrate the S1-selected CZ; validate with
-both resonators. Loaded rail ECs are immutable during design. Compensation of
-self capacitances preserves them. S1/logical definitions come from
+The [default workflow](WORKFLOW.md) starts by confirming inputs and solving
+A2-C-B1. Refine and select the five-transmon circuit, calibrate the S1-selected
+CZ, validate with both resonators, then generate the standalone logical
+readout maps. Self-capacitance compensation preserves loaded rail ECs.
+S1/logical definitions come from
 `../2Q-gate_XM/WORKFLOW.md` and `core.cz_channel_policy`.
 The temporary physical OFF target is documented in OFF_POLICY.md.
 

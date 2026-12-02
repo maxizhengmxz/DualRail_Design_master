@@ -14,6 +14,17 @@ TITLE = "6d | Standalone three-state readout contrast"
 FIGURE = "three-state-readout-chi-contours-all-gt-0p5-and-1MHz-bare-f01.png"
 
 
+def map_ranges(rail, summary):
+    bounds = summary.get("frequency_bounds_by_transmon_ghz")
+    if bounds is None:
+        legacy = summary["frequency_bounds_ghz"]
+        bounds = [legacy, legacy] if isinstance(legacy[0], (int, float)) else legacy
+    return ", ".join(
+        f"{rail}{index} {low:.3f}–{high:.3f} GHz"
+        for index, (low, high) in enumerate(bounds, 1)
+    )
+
+
 def insert_maps(report, maps, output, date, after_page=None):
     import pymupdf
     from reportlab.lib import colors
@@ -87,9 +98,11 @@ def insert_maps(report, maps, output, date, after_page=None):
     y = paragraph(
         "Separate A1-r1-A2 and B1-r2-B2 systems; no coupler and no opposite rail. "
         "All capacitors and resonator inductances are fixed at the saved nominal designs. "
-        "Each pair's two EJs vary independently on a 61 x 61 grid, with axes converted to "
+        "Each pair's two EJs vary independently, with grid axes converted to "
         "bare single-transmon f01 using the loaded EC and full-cosine spectrum. "
-        "Ranges are A: 4-5 GHz and B: 4.4-5.8 GHz. Stars mark the standalone nominal idle points.",
+        + ". ".join(f"{map_ranges(rail, meta)} ({meta['points']} x {meta['points']})"
+                    for rail, meta in summaries.items())
+        + ". Stars mark the standalone nominal idle points.",
         y,
     )
     y = paragraph(
