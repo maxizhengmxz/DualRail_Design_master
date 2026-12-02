@@ -140,9 +140,13 @@ class PhaseCalibration:
         if self.selection.moved_pair!='B':
             raise ValueError('This calibration kernel moves B only; an A-moving request needs the corresponding tuning kernel')
 
+    def dressed_spectrum(self, fb):
+        """Spectrum hook for an explicitly supplied moved-pair tuning path."""
+        return dressed_on_spectrum(self.model, fb, self.fc, self.basis)
+
     @lru_cache(maxsize=128)
     def spectrum(self, fb):
-        energy, coefficients, detail = dressed_on_spectrum(self.model, fb, self.fc, self.basis)
+        energy, coefficients, detail = self.dressed_spectrum(fb)
         if self.model is not None and self.model.electrostatics.get('provisional_auxiliary_eigenbasis',False):
             from .paired_design import auxiliary_eigenbasis,channel_scores
             # Only the auxiliary projection changes. The logical propagation

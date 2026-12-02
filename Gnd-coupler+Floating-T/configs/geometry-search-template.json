@@ -1,0 +1,21 @@
+{
+  "duration_ns": null,
+  "objective": "raw",
+  "fidelity_floor": null,
+  "bounds": {
+    "links_ff": [[null, null], [null, null], [null, null]],
+    "coupler_ec_ghz": [null, null],
+    "on_ghz": [null, null],
+    "off_ghz": [null, null],
+    "b_mean_ghz": [null, null],
+    "b_differential_mhz": [null, null]
+  },
+  "samples": 8,
+  "sample_seed": 0,
+  "neighbors": 4,
+  "neighbor_radius": 0.45,
+  "shortlist": 3,
+  "on_samples": 5,
+  "phase_samples": 13,
+  "wall_seconds": 600
+}

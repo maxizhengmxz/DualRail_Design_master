@@ -95,6 +95,9 @@ allowed OFF interval and all excursions outside it as diagnostic only. An
 out-of-range minimum is not an accepted OFF design. Report failure without
 calling a finite minimum a zero.
 
+Carry the feasible five-body geometry and its controls forward as a seed for
+[geometry selection](#41-five-body-geometry-selection-before-readout).
+
 ## 4. Five-body ON gate calibration
 
 Retain the toy S1-selected source/auxiliary. With the stationary rail fixed,
@@ -153,6 +156,63 @@ and generate a frequency-duration image whenever an explicit full search runs.
 
 For a comparison across fixed hold durations and rail EC tuples, use the
 [optional speed sweep](#static-cz-fidelity-versus-exact-gate-duration).
+
+### 4.1 Five-body geometry selection before readout
+
+Run [geometry_search.py](geometry_search.py) as the default bounded geometry
+selection step for a new B-moving design. Stage 3 supplies compensated seeds.
+Stage 4 defines the phase-pi calibration and basis checks applied to each
+fixed-geometry candidate. Use the selected five-body request and audited gate
+files to start stage 5. See the [run guide](GEOMETRY_SEARCH.md) for the input
+template, commands and handoff records.
+
+1. **Screen candidate geometries.** Use the case's requested hold, rail ECs,
+   specified idle references and splittings, selected minimum-S1 channel,
+   and confirmed capacitor, loading and frequency limits. Sample the
+   three physical links and the authorized coupler EC or shunt coordinate.
+   Refit the compensating capacitances for each proposal, restore the
+   physical OFF root with fixed rail idle biases, then calibrate phase pi
+   with the authorized ON controls at the requested hold. Keep feasibility,
+   raw fidelity, post-selected fidelity, and survival in the same record.
+   Use the case's agreed ranking metric and threshold. Record any threshold
+   rescue explicitly.
+2. **Rank the sampled capacitor regions.** In a declared coordinate scale and
+   neighbor rule, test nearby candidates by rebuilding and recalibrating
+   intermediate points under the same constraints and fidelity floor.
+   Count distinct sampled members and report tested bridges and their
+   outcomes. Choose a well-connected tested representative for each
+   shortlisted component. A sampled component count measures this search's
+   coverage. A signed-axis and corner capacitor-margin check is a separate
+   local measurement at the chosen fidelity floor.
+3. **Check operating margin on the shortlist.** Freeze all physical
+   capacitances for each representative. Sweep A common frequency about
+   its case reference and the B logical splitting measured at the **ON**
+   controls about the saved nominal ON value. State the splitting convention
+   explicitly. The historical V4 mapper uses the isolated-pair spectrum
+   evaluated with ON biases. Apply the same reference and definition to
+   every map cell and to the saved nominal witness. Re-null physical OFF
+   for a changed A bias with the authorized idle B settings held fixed.
+   At ON, retune the allowed coupler bias and B mean and differential
+   frequencies, keep the hold fixed, and record both fidelities at phase pi.
+   Rank the sampled passing operating region connected to nominal separately
+   from the capacitor component size. Use a bounded operating check when the
+   requisite tuning bounds are supplied. Reserve dense maps for an explicitly
+   requested study.
+
+The equal-bare-B resonance trace at a representative's nominal coupler ON
+bias is a useful screen. Exclude a cell as unreachable only when the lower
+bound holds over the allowed ON controls and splitting definition. Otherwise
+label the screen assumption and keep screened cells, unresolved resonance, no
+physical OFF root, finite calibration misses, and below-threshold solutions
+distinct. Audit nominal and ranking-relevant near-threshold points with the
+stage 4 fixed-control precision policy.
+
+Hand off the selected compensated capacitor network, nominal A and B idle
+controls, physical OFF bias and residual, and the audited ON biases, duration
+and fidelities to stage 5. Carry a ranked shortlist when available. Seven-mode
+integration and fabrication tolerance use their own prescribed validation.
+If the search exhausts its budget or finds no audited candidate at the agreed
+floor, retain the search record and resolve the failure before readout begins.
 
 ## 5. Seven-mode validation
 

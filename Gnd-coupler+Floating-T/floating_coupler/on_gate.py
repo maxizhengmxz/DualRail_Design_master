@@ -50,10 +50,12 @@ def secular_logical_shifts(detail, minimum_assignment_weight=0.9):
             "well_identified": bool(min(weights) >= minimum_assignment_weight)}
 
 
-def dressed_on_spectrum(model, fb, fc, basis):
+def dressed_on_spectrum(model, fb, fc, basis, *, b_ejs=None):
+    """Use equal bare B frequencies unless a tuning path supplies both EJs."""
     ej = model.ej.copy()
     for i in (3, 4):
-        ej[i] = ej_for_frequency(fb, model.ec[i], basis["ncut"])
+        ej[i] = (ej_for_frequency(fb, model.ec[i], basis["ncut"])
+                 if b_ejs is None else b_ejs[i-3])
     result = PairModel(replace(model, ej=ej), **basis).evaluate(fc)
     ham = np.asarray(result["effective_hamiltonian_ghz"])
     logical = [result["reference_labels"].index(label) for label in ("00", "01", "10", "11")]
