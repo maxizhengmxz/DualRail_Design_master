@@ -1,0 +1,34 @@
+{
+  "duration_ns": 50.96594115457402,
+  "rail": "A",
+  "moved_transmon": "A2",
+  "fixed_transmon": "A1",
+  "candidate_index": 6,
+  "design_source": "Gnd-coupler+Floating-T\\output\\fresh-240-158-172-242-40ns\\45ns-cap-design-trial\\raw45-15h\\absolute-99\\most-robust.json",
+  "phase_boundary_length": 2.55,
+  "transverse_amplitude": 0.019948029503557826,
+  "splitting_mhz": [
+    146.00001042044263,
+    355.1710393006974
+  ],
+  "worst_error_by_input": [
+    9.950084583624983e-05,
+    9.950085502412048e-05
+  ],
+  "final_error_by_input": [
+    3.4190789579843144e-11,
+    2.5258389617937023e-10
+  ],
+  "maximum_slew_mhz_per_ns": 35.33474028307637,
+  "two_state_lower_bound_ns": 47.76788144297111,
+  "min_higher_odd_gap_ghz": 8.444168099998855,
+  "norm_drift": 4.285460875053104e-14,
+  "a2_idle_ghz": 4.825,
+  "a1_fixed_ghz": 4.825,
+  "a2_on_ghz": 5.146589189169925,
+  "a_ec_ghz": [
+    0.158,
+    0.24000000000000002
+  ],
+  "a1_a2_charge_coefficient_ghz": -0.04714672683205029
+}

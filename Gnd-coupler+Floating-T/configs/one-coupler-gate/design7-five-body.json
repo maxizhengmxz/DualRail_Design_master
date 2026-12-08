@@ -1,0 +1,124 @@
+{
+  "nodes": [
+    "A1",
+    "A2",
+    "C",
+    "B1",
+    "B2"
+  ],
+  "transmons": {
+    "A1": {
+      "ec_ghz": 0.24000000000000002,
+      "ej_ghz": 13.430543152151435
+    },
+    "A2": {
+      "ec_ghz": 0.158,
+      "ej_ghz": 19.687415010932163
+    },
+    "C": {
+      "ec_ghz": 0.30528606697553495,
+      "ej_ghz": 41.157594885805615
+    },
+    "B1": {
+      "ec_ghz": 0.17199999999999996,
+      "ej_ghz": 22.853863088367465
+    },
+    "B2": {
+      "ec_ghz": 0.242,
+      "ej_ghz": 16.686034531751417
+    }
+  },
+  "electrostatics": {
+    "mode": "strengths",
+    "links": [
+      {
+        "from": "A1",
+        "to": "A2",
+        "charge_coupling_ghz": -0.047146726832050276
+      },
+      {
+        "from": "A1",
+        "to": "C",
+        "charge_coupling_ghz": -0.003690606272244573
+      },
+      {
+        "from": "A1",
+        "to": "B1",
+        "charge_coupling_ghz": -0.0003527953287811943
+      },
+      {
+        "from": "A1",
+        "to": "B2",
+        "charge_coupling_ghz": -5.231099454436529e-06
+      },
+      {
+        "from": "A2",
+        "to": "C",
+        "charge_coupling_ghz": -0.11897355392494127
+      },
+      {
+        "from": "A2",
+        "to": "B1",
+        "charge_coupling_ghz": -0.011373013260417302
+      },
+      {
+        "from": "A2",
+        "to": "B2",
+        "charge_coupling_ghz": -0.0001686342153888508
+      },
+      {
+        "from": "C",
+        "to": "B1",
+        "charge_coupling_ghz": 0.16846222757314588
+      },
+      {
+        "from": "C",
+        "to": "B2",
+        "charge_coupling_ghz": 0.002497886436862653
+      },
+      {
+        "from": "B1",
+        "to": "B2",
+        "charge_coupling_ghz": -0.024051448860383375
+      }
+    ]
+  },
+  "channel_selection": {
+    "source_logical": "10",
+    "auxiliary": "B20",
+    "moved_pair": "B",
+    "gate_frequency_ghz": 5.057447467388977,
+    "s1": 0.012537741124698161,
+    "intended_g_mhz": 11.11111111111111,
+    "target_g_mhz": 11.11111111111111,
+    "maximum_logical_ratio": 0.12237433671316149,
+    "score_basis_id": "xm-full-cosine-4^4",
+    "comparison_id": "42b99b43ea8e88d0db813f648af621bba05cd3a759ce5195f4996c500df0fa1b",
+    "idle_frequency_ghz": null,
+    "stationary_frequency_ghz": 4.825,
+    "logical_ratio_limit": 0.2,
+    "definition_version": "dual-rail-cz-s1-v2",
+    "selection_rule": "minimum_S1_at_common_intended_g",
+    "score_kind": "evaluated_at_common_target_g",
+    "provisional": false,
+    "extended_score": null,
+    "physical_auxiliary": "0020",
+    "logical_order": [
+      "A",
+      "B"
+    ]
+  },
+  "basis": {
+    "ncut": 35,
+    "levels": 6
+  },
+  "off_ghz": 9.710482796887366,
+  "on_ghz": 6.555499999999999,
+  "idle_bare_frequencies_ghz": {
+    "A1": 4.825,
+    "A2": 4.825,
+    "C": 9.710482796887366,
+    "B1": 5.43,
+    "B2": 5.43
+  }
+}
