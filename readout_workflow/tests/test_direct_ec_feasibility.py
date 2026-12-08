@@ -18,6 +18,18 @@ from readout_workflow.direct_ec_feasibility import (
 
 
 class DirectECTargetGridTests(unittest.TestCase):
+    def test_independent_caps_preserve_both_loaded_ecs_and_mirror(self):
+        coords = [4.6, 1.5, 2.0, 4.0, 7.0]
+        p = direct.point(165, 250, coords, direct.s.SCREENING_BASIS)
+        np.testing.assert_allclose([p["loaded_ec1_mhz"], p["loaded_ec2_mhz"]], [165, 250])
+        self.assertEqual([p["device"]["C1r_fF"], p["device"]["C2r_fF"]], [4, 7])
+        np.testing.assert_allclose(direct.mirrored_warm_point(p, True)["x"],
+                                   [4.6, -1.5, 2.0, 7.0, 4.0])
+        equal = direct.point(165, 250, coords[:4], direct.s.SCREENING_BASIS)
+        explicit = direct.point(165, 250, coords[:4] + [4.0], direct.s.SCREENING_BASIS)
+        self.assertEqual(equal["device"], explicit["device"])
+        self.assertAlmostEqual(equal["ratio"], explicit["ratio"])
+
     def test_fractional_steps_are_not_truncated(self):
         targets = target_grid(
             [(150, 200), (155, 200), (150, 205)], "rectangle", step_mhz=2.5
@@ -62,7 +74,7 @@ class DirectECTargetGridTests(unittest.TestCase):
                 ],
                 False,
             ),
-            (["--orientation-domain", "full", "--hull-scale", "1.5"], True),
+            (["--orientation-domain", "full", "--hull-scale", "1.5", "--independent-readout-caps", "--max-readout-cap-ratio", "1.5"], True),
         ]
         for options, mirrored in cases:
             with self.subTest(options=options), TemporaryDirectory() as directory:
@@ -155,6 +167,8 @@ class DirectECTargetGridTests(unittest.TestCase):
                 )
                 settings = json.loads((output / "settings.json").read_text())
                 self.assertEqual(settings["readout_label_swap_symmetry"], mirrored)
+                self.assertEqual(settings["independent_readout_caps"], mirrored)
+                self.assertTrue(all(t["max_readout_cap_ratio"] == (1.5 if mirrored else 1.0) for t in tasks))
 
     def test_mirroring_changes_seed_coordinates_not_saved_observables(self):
         witness = dict(

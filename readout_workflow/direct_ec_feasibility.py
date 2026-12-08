@@ -2,7 +2,7 @@
 
 Capacitances are solved analytically from the Schur complement of the full
 three-node C matrix at every trial. This preserves the requested loaded ECs
-as C12 and equal readout coupling capacitors change. No readout optimization,
+as C12 and the readout coupling capacitors change (equal by default). No readout optimization,
 failed-target retries, contour refinement, or failure diagnosis is performed.
 """
 
@@ -96,10 +96,20 @@ def mirrored_target_grid(xy, step_mhz=5, hull_scale=1.5, ec_bounds_mhz=(150.0, 4
     return sorted(original | mirrored), original, mirrored
 
 
-def mirrored_warm_point(point):
-    """Return an exact label-swapped readout warm start without forging observables."""
-    x = np.asarray(s.x_from_point(point), float)
+def warm_coordinates(point, independent):
+    """Recover physical capacitor coordinates from current or legacy witnesses."""
+    x = list(point["x"] if "x" in point else s.x_from_point(point))
+    if independent and len(x) == 4:
+        x.append(point.get("device", {}).get("C2r_fF", x[3]))
+    return np.asarray(x if independent else x[:4], dtype=float)
+
+
+def mirrored_warm_point(point, independent=False):
+    """Exchange the rail labels, including the differential detuning and readout caps."""
+    x = warm_coordinates(point, independent)
     x[1] *= -1
+    if independent:
+        x[3], x[4] = x[4], x[3]
     return {"x": x.tolist(), "readout_symmetry_source": "swapped_1_2"}
 
 
@@ -137,26 +147,28 @@ def initialize(logical_frequency_ghz=(0.14, 0.16), bare_resonator_ghz=6.0):
     s.BARE_RESONATOR_GHZ = bare_resonator_ghz
 
 
-def capacitances(ec1, ec2, c12, cg):
+def capacitances(ec1, ec2, c12, cg, cg2=None):
     """Physical C1,C2 (fF) with EXACT prescribed inverse-matrix diagonals.
 
-    Eliminate resonator: A=[[X,-b],[-b,Y]], b=C12+Cg^2/R,
-    R=Cr+2Cg. If diag(A^-1)=(d1,d2), determinant D satisfies
+    Eliminate resonator: A=[[X,-b],[-b,Y]], b=C12+C1r*C2r/R,
+    R=Cr+C1r+C2r. If diag(A^-1)=(d1,d2), determinant D satisfies
     d1*d2*D^2-D-b^2=0. X=d2*D, Y=d1*D; subtract attached C.
     """
     omega = 2 * np.pi * s.BARE_RESONATOR_GHZ * 1e9
     cr = 1 / (omega * s.MODE_IMPEDANCE_OHM) * 1e15
-    r = cr + 2 * cg
+    cg2 = cg if cg2 is None else cg2
+    r = cr + cg + cg2
     d1 = (ec1 / 1000) / s.CHARGE_CONSTANT
     d2 = (ec2 / 1000) / s.CHARGE_CONSTANT
-    b = c12 + cg * cg / r
+    b = c12 + cg * cg2 / r
     determinant = (1 + np.sqrt(1 + 4 * d1 * d2 * b * b)) / (2 * d1 * d2)
     correction = c12 + cg - cg * cg / r
-    return d2 * determinant - correction, d1 * determinant - correction
+    correction2 = c12 + cg2 - cg2 * cg2 / r
+    return d2 * determinant - correction, d1 * determinant - correction2
 
 
 def point(ec1, ec2, x, basis):
-    c1, c2 = capacitances(ec1, ec2, x[2], x[3])
+    c1, c2 = capacitances(ec1, ec2, *x[2:])
     return s.point_from_x(c1, c2, x, basis)
 
 
@@ -176,6 +188,17 @@ def solve(task):
     chosen = None
     closest = None
     lower, upper = map(np.array, s.nominal_search_bounds())
+    independent = task.get("independent_readout_caps", False)
+    ratio_limit = task.get("max_readout_cap_ratio", 2.0)
+    if independent:
+        lower = np.append(lower, lower[-1])
+        upper = np.append(upper, upper[-1])
+
+    def cap_ratio(p):
+        d = p["device"]
+        a, b = d["C1r_fF"], d["C2r_fF"]
+        return max(a, b) / min(a, b)
+
     cache = {}
 
     def evaluate(x):
@@ -187,7 +210,7 @@ def solve(task):
     def residual(x):
         p = evaluate(x)
         d = p["device"]
-        return np.r_[
+        penalties = np.r_[
             s.violations(p, margin=0.3),
             max(0, 36 - d["C1_shunt_fF"]) / 10,
             max(0, d["C1_shunt_fF"] - 128) / 10,
@@ -195,10 +218,16 @@ def solve(task):
             max(0, d["C2_shunt_fF"] - 128) / 10,
         ]
 
+        if independent:
+            ratio = cap_ratio(p)
+            # A soft preference for equality guides the fit; the audit enforces the cap.
+            return np.r_[penalties, max(0, ratio - ratio_limit), 0.002 * np.log(ratio)]
+        return penalties
+
     seeds = []
     for p in task["warm"]:
         x = np.clip(
-            p["x"] if "x" in p else s.x_from_point(p), lower + 1e-6, upper - 1e-6
+            warm_coordinates(p, independent), lower + 1e-6, upper - 1e-6
         )
         if not any(np.linalg.norm(x - y) < 1e-5 for y in seeds):
             seeds.append(x)
@@ -210,7 +239,7 @@ def solve(task):
                 residual,
                 seed,
                 bounds=(lower, upper),
-                x_scale=[1, 1, 2, 5],
+                x_scale=[1, 1, 2, 5, 5] if independent else [1, 1, 2, 5],
                 diff_step=2e-5,
                 ftol=1e-8,
                 xtol=1e-8,
@@ -233,12 +262,16 @@ def solve(task):
             ):
                 closest = p
             candidates = [q for q in cache.values() if not s.failures(q)]
-            if candidates:
+            if independent:
+                candidates = sorted((q for q in candidates if cap_ratio(q) <= ratio_limit), key=cap_ratio)
+            for candidate in candidates[:3 if independent else 1]:
                 # First acceptable numerical witness; do not rank by readout.
-                q = audit_point(candidates[0])
+                q = audit_point(candidate)
                 d = q["device"]
                 errs = [abs(q["loaded_ec1_mhz"] - ec1), abs(q["loaded_ec2_mhz"] - ec2)]
                 failed = s.failures(q, require_sign_check=True)
+                if independent and cap_ratio(q) > ratio_limit:
+                    failed.append("readout_cap_ratio")
                 if any(v > 1e-6 for v in errs):
                     failed.append("loaded_EC_target")
                 if not all(36 <= d[k] <= 128 for k in ("C1_shunt_fF", "C2_shunt_fF")):
@@ -247,6 +280,8 @@ def solve(task):
                 if not failed:
                     chosen = q
                     break
+            if chosen is not None:
+                break
     return dict(
         ec1_target_mhz=ec1,
         ec2_target_mhz=ec2,
@@ -264,6 +299,10 @@ def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true")
+    parser.add_argument("--independent-readout-caps", action="store_true",
+                        help="Vary C1r and C2r separately; the default uses equal capacitors.")
+    parser.add_argument("--max-readout-cap-ratio", type=float, default=None,
+                        help="Maximum larger/smaller readout capacitance in independent mode (default 2).")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--output", type=Path, default=OUT)
     parser.add_argument("--source", type=Path, default=SOURCE)
@@ -289,6 +328,14 @@ def main():
         help="Hull expansion. Weekend regeneration explicitly uses 1.5.",
     )
     a = parser.parse_args()
+    if a.max_readout_cap_ratio is not None and not a.independent_readout_caps:
+        parser.error("--max-readout-cap-ratio requires --independent-readout-caps")
+    if a.max_readout_cap_ratio is None:
+        a.max_readout_cap_ratio = 2.0
+    if not np.isfinite(a.max_readout_cap_ratio) or a.max_readout_cap_ratio < 1:
+        parser.error("The maximum readout capacitor ratio must be finite and at least 1")
+    cap_policy = dict(independent_readout_caps=a.independent_readout_caps,
+                      max_readout_cap_ratio=a.max_readout_cap_ratio if a.independent_readout_caps else 1.0)
     OUT = a.output.resolve()
     source = a.source.resolve()
     if bool(a.ec1_range) != bool(a.ec2_range):
@@ -332,6 +379,8 @@ def main():
             "--hull-scale",
             str(a.hull_scale),
         ]
+        if a.independent_readout_caps:
+            command.extend(["--independent-readout-caps", "--max-readout-cap-ratio", str(a.max_readout_cap_ratio)])
         if a.ec1_range:
             command += [
                 "--ec1-range",
@@ -432,9 +481,10 @@ def main():
     if a.orientation_domain == "full":
         # Mirror only the domain and trial coordinates. Recompute every target.
         source_xy.extend(tuple(value) for value in xy[:, ::-1])
-        warm_points.extend(mirrored_warm_point(point) for point in good)
+        warm_points.extend(mirrored_warm_point(point, a.independent_readout_caps) for point in good)
     source_xy = np.asarray(source_xy, float)
     policy = dict(
+        **cap_policy,
         conditions=asdict(s.CONDITIONS),
         logical_frequency_mhz=a.logical_frequency_mhz,
         bare_resonator_ghz=a.bare_resonator_ghz,
@@ -489,6 +539,7 @@ def main():
             point["loaded_ec2_mhz"],
             device["C12_fF"],
             device["C1r_fF"],
+            device.get("C2r_fF", device["C1r_fF"]),
         )
         worst = max(
             worst, abs(c1 - device["C1_shunt_fF"]), abs(c2 - device["C2_shunt_fF"])
@@ -536,6 +587,7 @@ def main():
                 in_mirrored_scaled_hull=ec in mirrored_targets,
             )
             task = dict(
+                **cap_policy,
                 ec=ec,
                 warm=[warm_points[i] for i in near],
                 logical_frequency_ghz=logical_frequency_ghz,

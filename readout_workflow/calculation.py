@@ -172,8 +172,8 @@ def diagnostics(model, point):
     }
 
 
-def make_model(c1, c2, c12, cg, basis=SCREENING_BASIS):
-    """Construct a nominal pixel with equal readout capacitances and bare LC."""
+def make_model(c1, c2, c12, cg, basis=SCREENING_BASIS, *, cg2=None):
+    """Construct the bare LC circuit; the two readout capacitances default to equal."""
     omega = 2 * np.pi * BARE_RESONATOR_GHZ * 1e9
     return ReadoutModel(
         Device(
@@ -181,7 +181,7 @@ def make_model(c1, c2, c12, cg, basis=SCREENING_BASIS):
             C2_shunt_fF=c2,
             C12_fF=c12,
             C1r_fF=cg,
-            C2r_fF=cg,
+            C2r_fF=cg if cg2 is None else cg2,
             Cr_fF=1 / (omega * MODE_IMPEDANCE_OHM) * 1e15,
             Lr_nH=MODE_IMPEDANCE_OHM / omega * 1e9,
         ),
@@ -342,8 +342,10 @@ def inverse_frequency(frequency, ec, basis):
 
 def point_from_x(c1, c2, x, basis=SCREENING_BASIS):
     """Map local-frequency optimization coordinates to a full-circuit witness."""
-    fmean, detune_units, c12, cg = map(float, x)
-    m = make_model(c1, c2, c12, cg, basis)
+    fmean, detune_units, c12, cg = map(float, x[:4])
+    if len(x) not in (4, 5):
+        raise ValueError("Expected four equal-cap or five independent-cap coordinates")
+    m = make_model(c1, c2, c12, cg, basis, cg2=x[4] if len(x) == 5 else None)
     detune = 0.01 * detune_units
     ej1 = inverse_frequency(fmean + detune / 2, m.ec_ghz[0], basis)
     ej2 = inverse_frequency(fmean - detune / 2, m.ec_ghz[1], basis)

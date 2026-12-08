@@ -460,6 +460,16 @@ the new campaign folder. The fine-map entry point now accepts explicit
 `--logical-frequency-mhz 90 110 --feasibility-only` options. Seeds are scaled
 to the selected logical-frequency window. Each result commits immediately.
 
+## Equal or independent readout capacitors
+
+The direct loaded-EC search uses equal readout capacitors by default. Add
+`--independent-readout-caps` to vary both while preserving the requested loaded
+charging energies. In this mode the larger/smaller capacitance ratio must be
+at most 2. Set `--max-readout-cap-ratio` to change the limit. The search
+prefers ratios near 1 and stops at a validated feasible witness. Use a fresh
+output directory when changing modes. The historical frequency-bin scans
+have their own search windows and budgets.
+
 ## Direct EC campaign: 90-110 MHz, 2 MHz steps
 
 `data/direct_ec_100mhz_step2/` searches the full rectangle EC1/h=150-220 MHz,
