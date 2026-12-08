@@ -92,7 +92,14 @@ def _calibrate_ranked(
     )
     attempts = []
     best_failure = None
-    for rank, (_screen, anchor) in enumerate(ranked[:fallback], 1):
+    idle_frequency = base.get("rail_B_idle_operating_frequency_GHz")
+    for rank, (screen, anchor) in enumerate(ranked[:fallback], 1):
+        if idle_frequency is not None and screen["fB_GHz"] - 0.012 >= idle_frequency:
+            attempts.append({
+                "rank": rank, "anchor_id": anchor["anchor_id"],
+                "status": "no_downward_calibration_window", "passed_fidelity": False,
+            })
+            continue
         trial = base | {
             "fixed_A": anchor["fixed_A"],
             "logical_splittings_GHz": [
@@ -102,6 +109,9 @@ def _calibrate_ranked(
         }
         result = evaluate_ec(trial)
         final = result.get("final") or {}
+        if (idle_frequency is not None and result.get("status") == "calibrated"
+                and final["fB_GHz"] >= idle_frequency):
+            result = result | {"status": "non_downward_tuning"}
         passes = (
             result.get("status") == "calibrated"
             and final.get("raw_fidelity", 0) > 0.95
@@ -129,7 +139,9 @@ def _calibrate_ranked(
                 "anchor_screening": screening,
                 "fidelity_attempts": attempts,
             }
-    return (best_failure or {"status": "no_anchor_calibrated"}) | {
+    return (best_failure or {"status": (
+        "no_downward_calibration_window" if idle_frequency is not None else "no_anchor_calibrated"
+    )}) | {
         "workflow_status": "no_ranked_anchor_passed_fidelity",
         "anchor_ranking": ranking,
         "anchor_screening": screening,

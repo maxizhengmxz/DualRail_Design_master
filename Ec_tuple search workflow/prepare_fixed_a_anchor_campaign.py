@@ -52,6 +52,11 @@ def main():
     if a.paired_anchor_extremes:
         defaults["paired_best_fidelity_fallback_count"]=a.fidelity_fallback_count
     tasks=[{"ec_GHz":[*ec,r["ec1_target_mhz"]/1000,r["ec2_target_mhz"]/1000]} for r in b]
+    if a.readout_feasible_only:
+        for task, row in zip(tasks, b, strict=True):
+            task["rail_B_idle_operating_frequency_GHz"] = float(
+                row["point"]["operating_frequency_ghz"]
+            )
     policy=("shared five-anchor screening; calibrate minimum-S1 with ranked fidelity fallback and maximum-S1 once without fallback" if a.paired_anchor_extremes else "screen every anchor using its minimum-aggregate-S1 feasible channel, then calibrate only the maximum-S1 anchor as an explicit worst-case diagnostic" if a.anchor_ranking=="maximum_S1_worst_case" else "screen all anchors; rank resonances and anchors by aggregate S1 at common intended g; fidelity fallback until thresholds pass")
     domain_policy=("single explicitly selected ordered rail-B EC target" if a.only_ec_b_mhz is not None else "ordered rail-B EC targets preconditioned on independent idle-readout feasibility" if a.readout_feasible_only else "all ordered rail-B EC targets, independent of readout")
     config={"schema_version":1,"handler":"xm_cz.anchor_evaluator:evaluate_anchor_extremes" if a.paired_anchor_extremes else "xm_cz.anchor_evaluator:evaluate_anchor_set","handler_revision":4 if a.paired_anchor_extremes else 3,"workers":a.workers,"progress_interval_seconds":10,"task_timeout_seconds":900,"output_directory":"gate_output","task_defaults":defaults,"gate_domain_policy":domain_policy,"anchor_selection_policy":policy,"hardware_reconciliation":"excluded","cavity_provenance_GHz":{"rail_A":point_bare_resonator_ghz(anchors[0]["complete_readout_witness"]),"rail_B":a.expected_rail_b_resonator_ghz},"readout_sources":{"rail_a_frequency_results":str(a.frequency_results.resolve()),"rail_b_direct_ec_results":str(a.rail_b_results.resolve())},"tasks":tasks}
